@@ -5,10 +5,10 @@
   "kind": "flatpak",
   "source": {
     "flatpak": "org.ppsspp.PPSSPP",
-    "commit": "3efb018d47cbf79f1c1900f31210e4add051a559497c74baddd7fa17c0624a5e"
+    "commit": "78e84ec29ecde050a117087bc552937b408c3a0b6a5837bfe467ccbde95b8bbb"
   },
   "captured": {
-    "on": "2026-11-02",
+    "on": "2026-11-30",
     "by": "xtask capture"
   },
   "files": {
