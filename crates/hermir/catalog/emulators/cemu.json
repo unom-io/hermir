@@ -73,7 +73,7 @@
     "linux": [
       {
         "seed": "settings.xml",
-        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content/>\n"
+        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <Graphic>\n        <api>1</api>\n    </Graphic>\n    <Audio>\n        <api>3</api>\n        <TVDevice>default</TVDevice>\n    </Audio>\n</content>\n"
       }
     ],
     "windows": [
