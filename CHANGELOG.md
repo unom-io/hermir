@@ -169,6 +169,7 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
   since Eden reads `-1` as Taiwan.
 - Cemu's Pro Controllers took the GamePad's mapping ids, so the d-pad landed on Home.
 - Supermodel's coin keys were the Service and Test keys.
+- Cemu starts on Vulkan on Linux. Its OpenGL canvas gets no picture on NVIDIA under X11.
 
 - RPCS3 on Windows keeps `config.yml`, `GuiConfigs/` and `input_configs/` under `config/`;
   the first-run answer and the bindings go there now.

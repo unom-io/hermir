@@ -73,7 +73,7 @@
     "linux": [
       {
         "seed": "settings.xml",
-        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content/>\n"
+        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <Graphic>\n        <api>1</api>\n    </Graphic>\n</content>\n"
       }
     ],
     "windows": [
