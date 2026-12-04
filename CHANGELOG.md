@@ -131,6 +131,8 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
   versioned app is found by a `*` in `exe`, a Mac copy starts in its own folder, and
   `hermir core install` fetches the Mac's libretro cores. `firmware.install.done` may differ
   per OS.
+- A `first_run` step can set keys of a config file together while one key still reads as no
+  one's choice (`defaults`, with `when`). A key the file lacks reads as `""`.
 
 ### Changed
 
@@ -169,9 +171,12 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
   since Eden reads `-1` as Taiwan.
 - Cemu's Pro Controllers took the GamePad's mapping ids, so the d-pad landed on Home.
 - Supermodel's coin keys were the Service and Test keys.
-- Cemu starts on Vulkan on Linux. Its OpenGL canvas gets no picture on NVIDIA under X11.
-- Cemu plays sound on Linux. Its first-run settings name Cubeb and the default output; without
+- Cemu starts on Vulkan on Linux, Windows and macOS. Its OpenGL canvas gets no picture on NVIDIA
+  under X11.
+- Cemu plays sound on every OS. Its first-run settings name Cubeb and the default output; without
   them a game was silent.
+- A Cemu copy whose settings no one saved gets those settings too: on Linux and macOS, an audio
+  API that OS lacks says so; on Windows, a file with no audio API.
 
 - RPCS3 on Windows keeps `config.yml`, `GuiConfigs/` and `input_configs/` under `config/`;
   the first-run answer and the bindings go there now.

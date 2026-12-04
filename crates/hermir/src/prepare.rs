@@ -53,7 +53,7 @@ pub fn prepare(
         });
     }
     for answer in entry.first_run.get(os).into_iter().flatten() {
-        steps.push(first_run(root, install, answer, runner));
+        steps.push(first_run(entry, os, root, install, answer, runner));
     }
     if let (Some(fw), Some(platform)) = (&entry.firmware, platform)
         && let Some(need) = fw.platforms.get(platform)
@@ -122,6 +122,8 @@ fn step(kind: &str, target: &Path, outcome: StepOutcome, note: Option<String>) -
 }
 
 fn first_run(
+    entry: &Entry,
+    os: Os,
     root: &Path,
     install: &Install,
     answer: &FirstRun,
@@ -216,6 +218,34 @@ fn first_run(
                 Err(e) => step("first_run", &path, StepOutcome::Failed, Some(e.to_string())),
             }
         }
+        FirstRun::Defaults {
+            defaults,
+            set,
+            when,
+        } => match crate::config::defaults(entry, os, root, defaults, set, when) {
+            Err(why) => step(
+                "first_run",
+                &root.join(defaults),
+                StepOutcome::Failed,
+                Some(why),
+            ),
+            Ok((path, None)) => step("first_run", &path, StepOutcome::Present, None),
+            Ok((path, Some(text))) => match write_atomic(&path, text.as_bytes()) {
+                Ok(()) => {
+                    let keys: Vec<String> = set
+                        .iter()
+                        .map(|kv| format!("{}/{} = {}", kv.section, kv.key, kv.value))
+                        .collect();
+                    step(
+                        "first_run",
+                        &path,
+                        StepOutcome::Applied,
+                        Some(keys.join(", ")),
+                    )
+                }
+                Err(e) => step("first_run", &path, StepOutcome::Failed, Some(e.to_string())),
+            },
+        },
     }
 }
 
@@ -564,6 +594,113 @@ mod tests {
             exe,
             version: None,
             config_root: Some(root.to_path_buf()),
+        }
+    }
+
+    fn cemu(root: &Path) -> Install {
+        install_at("cemu", root, Exe::FlatpakRun("info.cemu.Cemu".into()))
+    }
+
+    fn cemu_settings(graphic: &str, audio: &str, tv: &str) -> String {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <check_update>false</check_update>\n    \
+             <Graphic>\n        <api>{graphic}</api>\n        <VSync>1</VSync>\n    </Graphic>\n    \
+             <Audio>\n        <api>{audio}</api>\n        <delay>2</delay>\n        \
+             <TVDevice>{tv}</TVDevice>\n    </Audio>\n</content>\n"
+        )
+    }
+
+    fn cemu_prepare(os: Os, root: &Path) -> Prepared {
+        let c = Catalog::embedded().unwrap();
+        prepare(
+            c.get("cemu").unwrap(),
+            os,
+            &cemu(root),
+            None,
+            &[],
+            &FakeRunner::default(),
+        )
+    }
+
+    #[test]
+    fn cemu_starts_on_vulkan_and_cubeb_on_every_os() {
+        for os in [Os::Linux, Os::Windows, Os::Macos] {
+            let root = tempfile::tempdir().unwrap();
+            let p = cemu_prepare(os, root.path());
+            let outcomes: Vec<_> = p.steps.iter().map(|s| s.outcome).collect();
+            assert_eq!(
+                outcomes,
+                [StepOutcome::Applied, StepOutcome::Present],
+                "{os}: {p:?}"
+            );
+            let text = std::fs::read_to_string(root.path().join("settings.xml")).unwrap();
+            for want in [
+                "<api>1</api>",
+                "<api>3</api>",
+                "<TVDevice>default</TVDevice>",
+            ] {
+                assert!(text.contains(want), "{os}: {text}");
+            }
+            let again = cemu_prepare(os, root.path());
+            assert!(
+                again
+                    .steps
+                    .iter()
+                    .all(|s| s.outcome == StepOutcome::Present),
+                "{again:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cemu_settings_nobody_saved_are_healed() {
+        // What Cemu writes after loading a bare `<content/>`: OpenGL, DirectSound, TV off.
+        let broken = cemu_settings("0", "0", "");
+        let healed = cemu_settings("1", "3", "default");
+        for (os, before, after) in [
+            (Os::Linux, broken.as_str(), healed.as_str()),
+            (Os::Macos, broken.as_str(), healed.as_str()),
+            // DirectSound is a choice on Windows: only a file Cemu never saved is ours.
+            (Os::Windows, broken.as_str(), broken.as_str()),
+            (
+                Os::Windows,
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content/>\n",
+                "",
+            ),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let file = root.path().join("settings.xml");
+            std::fs::write(&file, before).unwrap();
+            let p = cemu_prepare(os, root.path());
+            let text = std::fs::read_to_string(&file).unwrap();
+            if after.is_empty() {
+                for want in [
+                    "<api>1</api>",
+                    "<api>3</api>",
+                    "<TVDevice>default</TVDevice>",
+                ] {
+                    assert!(text.contains(want), "{os}: {text}");
+                }
+            } else {
+                assert_eq!(text, after, "{os}: {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn cemu_keeps_what_a_player_chose() {
+        // Saved from Cemu's own dialog: Cubeb, the TV off, OpenGL.
+        let theirs = cemu_settings("0", "3", "");
+        for os in [Os::Linux, Os::Windows, Os::Macos] {
+            let root = tempfile::tempdir().unwrap();
+            let file = root.path().join("settings.xml");
+            std::fs::write(&file, &theirs).unwrap();
+            let p = cemu_prepare(os, root.path());
+            assert!(
+                p.steps.iter().all(|s| s.outcome == StepOutcome::Present),
+                "{p:?}"
+            );
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs, "{os}");
         }
     }
 
@@ -942,40 +1079,5 @@ mod tests {
             .find(|s| s.kind == "firmware_install")
             .unwrap();
         assert_eq!(s.outcome, StepOutcome::Present);
-    }
-
-    #[test]
-    fn cemu_is_seeded_once_and_never_overwritten() {
-        let c = Catalog::embedded().unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let inst = install_at(
-            "cemu",
-            root.path(),
-            Exe::FlatpakRun("info.cemu.Cemu".into()),
-        );
-        let e = c.get("cemu").unwrap();
-        prepare(
-            e,
-            Os::Linux,
-            &inst,
-            Some("wiiu"),
-            &[],
-            &FakeRunner::default(),
-        );
-        let settings = root.path().join("settings.xml");
-        assert!(settings.is_file());
-        std::fs::write(&settings, b"<content><mine/></content>").unwrap();
-        prepare(
-            e,
-            Os::Linux,
-            &inst,
-            Some("wiiu"),
-            &[],
-            &FakeRunner::default(),
-        );
-        assert_eq!(
-            std::fs::read(&settings).unwrap(),
-            b"<content><mine/></content>"
-        );
     }
 }

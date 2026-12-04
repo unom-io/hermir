@@ -772,6 +772,33 @@
             "to"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Keys of one of the entry's `config.files`, written together while `when` still reads as\none of its values. The catalog picks a guard value nobody can choose, so the keys\noverwrite only what nobody chose.",
+          "properties": {
+            "defaults": {
+              "description": "A name from the entry's `config.files`.",
+              "type": "string"
+            },
+            "set": {
+              "description": "The keys, in the file's own spelling.",
+              "items": {
+                "$ref": "#/$defs/KeyValue"
+              },
+              "type": "array"
+            },
+            "when": {
+              "$ref": "#/$defs/Guard",
+              "description": "The key that says the file holds no one's choice."
+            }
+          },
+          "required": [
+            "defaults",
+            "set",
+            "when"
+          ],
+          "type": "object"
         }
       ],
       "description": "One answer to a first-run question, as a file under the config root."
@@ -810,6 +837,55 @@
           "type": "string"
         }
       ]
+    },
+    "Guard": {
+      "additionalProperties": false,
+      "description": "A key and the values it holds when no person set it. A key the file lacks reads as `\"\"`.",
+      "properties": {
+        "in": {
+          "description": "The values that mean nobody chose.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "key": {
+          "description": "The key.",
+          "type": "string"
+        },
+        "section": {
+          "description": "The section, or the path above the key; empty for the top level.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "in"
+      ],
+      "type": "object"
+    },
+    "KeyValue": {
+      "additionalProperties": false,
+      "description": "One key of a config file and the literal it gets.",
+      "properties": {
+        "key": {
+          "description": "The key.",
+          "type": "string"
+        },
+        "section": {
+          "description": "The section, or the path above the key; empty for the top level.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The literal, in the file's own spelling.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "type": "object"
     },
     "Knob": {
       "anyOf": [

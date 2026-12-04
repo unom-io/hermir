@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::model::{
-    Applied, ConfigFile, Entry, Install, KNOBS, Knob, KnobChange, KnobValue, Os, Patch,
-    PlayersSupport, PrepareStep, StepOutcome, Support,
+    Applied, ConfigFile, Entry, Guard, Install, KNOBS, KeyValue, Knob, KnobChange, KnobValue, Os,
+    Patch, PlayersSupport, PrepareStep, StepOutcome, Support,
 };
 pub(crate) use knobs::neutral_values;
 pub(crate) use txn::{Edit, write_atomic};
@@ -302,6 +302,44 @@ pub fn get_native(
     let cx = cx(entry, os, root, None);
     let (path, f) = cx.file(file)?;
     txn::read(&path, f, section, key)
+}
+
+/// The file a `FirstRun::Defaults` names, and its text with the keys set: `None` when the guard
+/// reads as none of its values or the file already holds the keys. A missing file reads as
+/// empty, so its guard key reads `""`.
+pub(crate) fn defaults(
+    entry: &Entry,
+    os: Os,
+    root: &Path,
+    file: &str,
+    set: &[KeyValue],
+    when: &Guard,
+) -> Result<(PathBuf, Option<String>), String> {
+    let cx = cx(entry, os, root, None);
+    let (path, f) = cx.file(file)?;
+    let now = txn::read(&path, f, &when.section, &when.key)?.unwrap_or_default();
+    if !when.any_of.contains(&now) {
+        return Ok((path, None));
+    }
+    let before = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    // A byte-order mark stays where it was and never reaches the editors.
+    let (bom, mut text) = match before.strip_prefix('\u{feff}') {
+        Some(b) => ("\u{feff}", b.to_string()),
+        None => ("", before.clone()),
+    };
+    for kv in set {
+        for e in Edit::set(&path, f, &kv.section, &kv.key, &kv.value) {
+            if let Some(next) = e.patch(&text)? {
+                text = next;
+            }
+        }
+    }
+    let after = format!("{bom}{text}");
+    Ok((path, (after != before).then_some(after)))
 }
 
 /// What `apply` can do for this emulator, knob by knob, from the catalog and the adapters:
