@@ -1384,8 +1384,8 @@ pub enum FirstRun {
         defaults: String,
         /// The keys, in the file's own spelling.
         set: Vec<KeyValue>,
-        /// The key that says the file holds no one's choice.
-        when: Guard,
+        /// The keys that say the file holds no one's choice. Every one must hold.
+        when: Vec<Guard>,
     },
 }
 

@@ -82,7 +82,7 @@
           { "section": "Audio", "key": "api", "value": "3" },
           { "section": "Audio", "key": "TVDevice", "value": "default" }
         ],
-        "when": { "section": "Audio", "key": "api", "in": ["", "0", "1", "2"] }
+        "when": [{ "section": "Audio", "key": "api", "in": ["", "0", "1", "2"] }]
       }
     ],
     "windows": [
@@ -97,7 +97,11 @@
           { "section": "Audio", "key": "api", "value": "3" },
           { "section": "Audio", "key": "TVDevice", "value": "default" }
         ],
-        "when": { "section": "Audio", "key": "api", "in": [""] }
+        "when": [
+          { "section": "Graphic", "key": "api", "in": ["", "0"] },
+          { "section": "Audio", "key": "api", "in": ["", "0"] },
+          { "section": "Audio", "key": "TVDevice", "in": [""] }
+        ]
       }
     ],
     "macos": [
@@ -112,7 +116,7 @@
           { "section": "Audio", "key": "api", "value": "3" },
           { "section": "Audio", "key": "TVDevice", "value": "default" }
         ],
-        "when": { "section": "Audio", "key": "api", "in": ["", "0", "1", "2"] }
+        "when": [{ "section": "Audio", "key": "api", "in": ["", "0", "1", "2"] }]
       }
     ]
   },

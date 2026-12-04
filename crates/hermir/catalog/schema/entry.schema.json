@@ -789,8 +789,11 @@
               "type": "array"
             },
             "when": {
-              "$ref": "#/$defs/Guard",
-              "description": "The key that says the file holds no one's choice."
+              "description": "The keys that say the file holds no one's choice. Every one must hold.",
+              "items": {
+                "$ref": "#/$defs/Guard"
+              },
+              "type": "array"
             }
           },
           "required": [

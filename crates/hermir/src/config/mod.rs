@@ -304,22 +304,24 @@ pub fn get_native(
     txn::read(&path, f, section, key)
 }
 
-/// The file a `FirstRun::Defaults` names, and its text with the keys set: `None` when the guard
+/// The file a `FirstRun::Defaults` names, and its text with the keys set: `None` when any guard
 /// reads as none of its values or the file already holds the keys. A missing file reads as
-/// empty, so its guard key reads `""`.
+/// empty, so every guard key reads `""`.
 pub(crate) fn defaults(
     entry: &Entry,
     os: Os,
     root: &Path,
     file: &str,
     set: &[KeyValue],
-    when: &Guard,
+    when: &[Guard],
 ) -> Result<(PathBuf, Option<String>), String> {
     let cx = cx(entry, os, root, None);
     let (path, f) = cx.file(file)?;
-    let now = txn::read(&path, f, &when.section, &when.key)?.unwrap_or_default();
-    if !when.any_of.contains(&now) {
-        return Ok((path, None));
+    for g in when {
+        let now = txn::read(&path, f, &g.section, &g.key)?.unwrap_or_default();
+        if !g.any_of.contains(&now) {
+            return Ok((path, None));
+        }
     }
     let before = match std::fs::read_to_string(&path) {
         Ok(t) => t,
