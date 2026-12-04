@@ -131,8 +131,8 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
   versioned app is found by a `*` in `exe`, a Mac copy starts in its own folder, and
   `hermir core install` fetches the Mac's libretro cores. `firmware.install.done` may differ
   per OS.
-- A `first_run` step can set keys of a config file together while one key still reads as no
-  one's choice (`defaults`, with `when`). A key the file lacks reads as `""`.
+- A `first_run` step can set keys of a config file together while every key of its `when` still
+  reads as no one's choice (`defaults`). A key the file lacks reads as `""`.
 
 ### Changed
 
@@ -176,7 +176,9 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
 - Cemu plays sound on every OS. Its first-run settings name Cubeb and the default output; without
   them a game was silent.
 - A Cemu copy whose settings no one saved gets those settings too: on Linux and macOS, an audio
-  API that OS lacks says so; on Windows, a file with no audio API.
+  API that OS lacks says so; on Windows, a file whose renderer, audio API and TV output are all
+  still what Cemu reads for a missing key. Cemu writes those back at exit, so a copy that started
+  from an empty file holds them.
 
 - RPCS3 on Windows keeps `config.yml`, `GuiConfigs/` and `input_configs/` under `config/`;
   the first-run answer and the bindings go there now.

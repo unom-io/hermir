@@ -290,7 +290,14 @@ impl Catalog {
             }
             for os in [Os::Linux, Os::Windows, Os::Macos] {
                 for a in e.first_run.get(os).into_iter().flatten() {
-                    if let FirstRun::Defaults { defaults, .. } = a {
+                    if let FirstRun::Defaults { defaults, when, .. } = a {
+                        // No guard would overwrite a player's values at every launch.
+                        if when.is_empty() {
+                            return Err(bad(
+                                &e.id,
+                                format!("{os}: a `defaults` step has no `when`"),
+                            ));
+                        }
                         let file = e.config.as_ref().and_then(|c| c.files.get(defaults));
                         if file.is_none_or(|f| f.path.get(os).is_none()) {
                             return Err(bad(
@@ -777,16 +784,21 @@ mod tests {
     }
 
     #[test]
-    fn first_run_defaults_name_a_config_file() {
-        let mut c = Catalog::embedded().unwrap();
-        let e = c.entries.iter_mut().find(|e| e.id == "cemu").unwrap();
-        let steps = e.first_run.windows.as_mut().unwrap();
-        let Some(FirstRun::Defaults { defaults, .. }) = steps.last_mut() else {
-            unreachable!()
+    fn first_run_defaults_name_a_config_file_and_a_guard() {
+        let broken = |change: fn(&mut String, &mut Vec<crate::model::Guard>)| {
+            let mut c = Catalog::embedded().unwrap();
+            let e = c.entries.iter_mut().find(|e| e.id == "cemu").unwrap();
+            let steps = e.first_run.windows.as_mut().unwrap();
+            let Some(FirstRun::Defaults { defaults, when, .. }) = steps.last_mut() else {
+                unreachable!()
+            };
+            change(defaults, when);
+            c.validate().unwrap_err().to_string()
         };
-        *defaults = "gui".into();
-        let err = c.validate().unwrap_err().to_string();
+        let err = broken(|d, _| *d = "gui".into());
         assert!(err.contains("names no `gui` file"), "{err}");
+        let err = broken(|_, w| w.clear());
+        assert!(err.contains("has no `when`"), "{err}");
     }
 
     #[test]

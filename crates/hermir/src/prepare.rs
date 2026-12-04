@@ -654,14 +654,13 @@ mod tests {
 
     #[test]
     fn cemu_settings_nobody_saved_are_healed() {
-        // What Cemu writes after loading a bare `<content/>`: OpenGL, DirectSound, TV off.
+        // What Cemu writes at exit after loading a bare `<content/>`: OpenGL, DirectSound, TV off.
         let broken = cemu_settings("0", "0", "");
         let healed = cemu_settings("1", "3", "default");
         for (os, before, after) in [
             (Os::Linux, broken.as_str(), healed.as_str()),
             (Os::Macos, broken.as_str(), healed.as_str()),
-            // DirectSound is a choice on Windows: only a file Cemu never saved is ours.
-            (Os::Windows, broken.as_str(), broken.as_str()),
+            (Os::Windows, broken.as_str(), healed.as_str()),
             (
                 Os::Windows,
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content/>\n",
@@ -702,6 +701,13 @@ mod tests {
             );
             assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs, "{os}");
         }
+        // DirectSound is a real choice on Windows: with a TV output picked, the file is theirs.
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("settings.xml");
+        let theirs = cemu_settings("0", "0", "default");
+        std::fs::write(&file, &theirs).unwrap();
+        cemu_prepare(Os::Windows, root.path());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
     }
 
     #[test]
