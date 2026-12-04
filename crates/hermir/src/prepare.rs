@@ -641,6 +641,9 @@ mod tests {
             ] {
                 assert!(text.contains(want), "{os}: {text}");
             }
+            // The macOS preview notice waits for a click, which no pad can give.
+            let notice = text.contains("<macos_disclaimer>true</macos_disclaimer>");
+            assert_eq!(notice, os == Os::Macos, "{os}: {text}");
             let again = cemu_prepare(os, root.path());
             assert!(
                 again
