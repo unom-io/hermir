@@ -175,6 +175,7 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
   under X11.
 - Cemu plays sound on every OS. Its first-run settings name Cubeb and the default output; without
   them a game was silent.
+- Cemu on macOS starts its game. A new copy showed its preview notice first and waited for a click.
 - A Cemu copy whose settings no one saved gets those settings too: on Linux and macOS, an audio
   API that OS lacks says so; on Windows, a file whose renderer, audio API and TV output are all
   still what Cemu reads for a missing key. Cemu writes those back at exit, so a copy that started
