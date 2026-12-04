@@ -70,7 +70,7 @@ impl Edit {
     }
 
     /// `text` after this edit; `Ok(None)` when it already holds it.
-    fn patch(&self, text: &str) -> Result<Option<String>, String> {
+    pub(super) fn patch(&self, text: &str) -> Result<Option<String>, String> {
         match self {
             Edit::Whole { content, .. } => Ok((text != content).then(|| content.clone())),
             Edit::Remove { .. } => Ok(None),

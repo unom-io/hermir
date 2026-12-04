@@ -1376,6 +1376,44 @@ pub enum FirstRun {
         /// Where it goes: under the config root, or `{data}/…` under the data directory beside it.
         to: String,
     },
+    /// Keys of one of the entry's `config.files`, written together while `when` still reads as
+    /// one of its values. The catalog picks a guard value nobody can choose, so the keys
+    /// overwrite only what nobody chose.
+    Defaults {
+        /// A name from the entry's `config.files`.
+        defaults: String,
+        /// The keys, in the file's own spelling.
+        set: Vec<KeyValue>,
+        /// The key that says the file holds no one's choice.
+        when: Guard,
+    },
+}
+
+/// One key of a config file and the literal it gets.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeyValue {
+    /// The section, or the path above the key; empty for the top level.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub section: String,
+    /// The key.
+    pub key: String,
+    /// The literal, in the file's own spelling.
+    pub value: String,
+}
+
+/// A key and the values it holds when no person set it. A key the file lacks reads as `""`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Guard {
+    /// The section, or the path above the key; empty for the top level.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub section: String,
+    /// The key.
+    pub key: String,
+    /// The values that mean nobody chose.
+    #[serde(rename = "in")]
+    pub any_of: Vec<String>,
 }
 
 /// What `prepare` did, step by step. A consumer shows this; it never guesses.

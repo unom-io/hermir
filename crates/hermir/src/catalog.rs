@@ -272,6 +272,8 @@ impl Catalog {
                             FirstRun::Dir { dir } => vec![dir],
                             // What is copied comes from beside the exe, so it stays in there too.
                             FirstRun::Copy { copy, to } => vec![copy, to],
+                            // A name from `config.files`, checked below.
+                            FirstRun::Defaults { .. } => vec![],
                         })
                         .map(String::as_str),
                 );
@@ -285,6 +287,19 @@ impl Catalog {
             }
             if let Some(cfg) = &e.config {
                 validate_config(&e.id, cfg)?;
+            }
+            for os in [Os::Linux, Os::Windows, Os::Macos] {
+                for a in e.first_run.get(os).into_iter().flatten() {
+                    if let FirstRun::Defaults { defaults, .. } = a {
+                        let file = e.config.as_ref().and_then(|c| c.files.get(defaults));
+                        if file.is_none_or(|f| f.path.get(os).is_none()) {
+                            return Err(bad(
+                                &e.id,
+                                format!("{os}: first_run names no `{defaults}` file of its config"),
+                            ));
+                        }
+                    }
+                }
             }
             crate::launch::validate(e).map_err(|why| bad(&e.id, why))?;
             // A `url` channel pins the file's checksum beside its version.
@@ -759,6 +774,19 @@ mod tests {
         unpack.into = "../../.ssh".into();
         let err = c.validate().unwrap_err().to_string();
         assert!(err.contains("not a path under the config root"), "{err}");
+    }
+
+    #[test]
+    fn first_run_defaults_name_a_config_file() {
+        let mut c = Catalog::embedded().unwrap();
+        let e = c.entries.iter_mut().find(|e| e.id == "cemu").unwrap();
+        let steps = e.first_run.windows.as_mut().unwrap();
+        let Some(FirstRun::Defaults { defaults, .. }) = steps.last_mut() else {
+            unreachable!()
+        };
+        *defaults = "gui".into();
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("names no `gui` file"), "{err}");
     }
 
     #[test]

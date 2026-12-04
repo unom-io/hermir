@@ -74,18 +74,45 @@
       {
         "seed": "settings.xml",
         "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <Graphic>\n        <api>1</api>\n    </Graphic>\n    <Audio>\n        <api>3</api>\n        <TVDevice>default</TVDevice>\n    </Audio>\n</content>\n"
+      },
+      {
+        "defaults": "main",
+        "set": [
+          { "section": "Graphic", "key": "api", "value": "1" },
+          { "section": "Audio", "key": "api", "value": "3" },
+          { "section": "Audio", "key": "TVDevice", "value": "default" }
+        ],
+        "when": { "section": "Audio", "key": "api", "in": ["", "0", "1", "2"] }
       }
     ],
     "windows": [
       {
         "seed": "settings.xml",
-        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content/>\n"
+        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <Graphic>\n        <api>1</api>\n    </Graphic>\n    <Audio>\n        <api>3</api>\n        <TVDevice>default</TVDevice>\n    </Audio>\n</content>\n"
+      },
+      {
+        "defaults": "main",
+        "set": [
+          { "section": "Graphic", "key": "api", "value": "1" },
+          { "section": "Audio", "key": "api", "value": "3" },
+          { "section": "Audio", "key": "TVDevice", "value": "default" }
+        ],
+        "when": { "section": "Audio", "key": "api", "in": [""] }
       }
     ],
     "macos": [
       {
         "seed": "settings.xml",
-        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content/>\n"
+        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <Graphic>\n        <api>1</api>\n    </Graphic>\n    <Audio>\n        <api>3</api>\n        <TVDevice>default</TVDevice>\n    </Audio>\n</content>\n"
+      },
+      {
+        "defaults": "main",
+        "set": [
+          { "section": "Graphic", "key": "api", "value": "1" },
+          { "section": "Audio", "key": "api", "value": "3" },
+          { "section": "Audio", "key": "TVDevice", "value": "default" }
+        ],
+        "when": { "section": "Audio", "key": "api", "in": ["", "0", "1", "2"] }
       }
     ]
   },
