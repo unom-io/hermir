@@ -347,7 +347,7 @@ pub(crate) fn lock_dir(dir: &Path) -> Result<Lock> {
 
 /// JSON from `path`; `None` when there is no file. A file that does not parse is an error,
 /// never an empty value: an empty manifest would make every file the user's.
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match fs::read_to_string(path) {
         Ok(s) => serde_json::from_str(&s)
             .map(Some)

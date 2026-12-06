@@ -101,6 +101,10 @@ pub struct Options {
     /// only here. Each copy in it is detected as one of this account's own, keeping this
     /// account's data in the OS layout under [`Self::home`]. None when unset.
     pub machine_prefix: Option<PathBuf>,
+    /// An `adopted.json` another account keeps for this one, read only. Each copy it lists is
+    /// detected as one of this account's own, after the copies in [`Self::machine_prefix`].
+    /// None when unset.
+    pub machine_adopted: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -117,6 +121,7 @@ impl Default for Options {
             shared_install: false,
             state_dir: None,
             machine_prefix: None,
+            machine_adopted: None,
         }
     }
 }
@@ -137,6 +142,8 @@ pub struct Hermir {
     shared_install: bool,
     /// `Options::machine_prefix`, read only.
     machine: Option<Store>,
+    /// `Options::machine_adopted`, read only.
+    machine_adopted: Option<PathBuf>,
     /// `Options::state_dir`, or the prefix.
     state: PathBuf,
 }
@@ -164,6 +171,7 @@ impl Hermir {
             flatpak_installation: opts.flatpak_installation,
             shared_install: opts.shared_install,
             machine: opts.machine_prefix.map(Store::open).transpose()?,
+            machine_adopted: opts.machine_adopted,
         })
     }
 
@@ -230,17 +238,22 @@ impl Hermir {
         Ok(EmulatorHandle { h: self, entry })
     }
 
-    /// Copies the user installed, fresh from the machine, the ones the operator adopted, and
-    /// the ones in [`Options::machine_prefix`].
+    /// Copies the user installed, fresh from the machine, the ones the operator adopted, the
+    /// ones in [`Options::machine_prefix`], and the ones [`Options::machine_adopted`] lists.
     pub fn detect(&self) -> Vec<Install> {
         let env = self.env.as_ref();
         let mut found = detect::detect(&self.catalog, env);
-        let adopted = self.store.adopted().unwrap_or_default().into_iter();
-        let adopted = adopted.filter_map(|a| {
+        let program = |a: Adopted| {
             let entry = self.catalog.get(&a.emulator)?;
             Some((entry, detect::program_of(entry, &a.exe, env)))
-        });
-        for (entry, exe) in adopted.chain(self.machine_copies()) {
+        };
+        let adopted = self.store.adopted().unwrap_or_default().into_iter();
+        let machine_adopted = self.machine_adopted().into_iter();
+        let copies = adopted
+            .filter_map(&program)
+            .chain(self.machine_copies())
+            .chain(machine_adopted.filter_map(&program));
+        for (entry, exe) in copies {
             let known = found.iter().any(|i| {
                 i.emulator == entry.id
                     && matches!(&i.exe, Exe::Path(p) if env.canonical(p) == env.canonical(&exe))
@@ -250,6 +263,14 @@ impl Hermir {
             }
         }
         found
+    }
+
+    /// The rows of [`Options::machine_adopted`]; none when it is unset, missing or unreadable.
+    fn machine_adopted(&self) -> Vec<Adopted> {
+        let Some(path) = &self.machine_adopted else {
+            return Vec::new();
+        };
+        store::read_json(path).ok().flatten().unwrap_or_default()
     }
 
     /// Where each archive copy in the machine prefix would run from, present or not.
@@ -1595,6 +1616,45 @@ mod tests {
         assert!(data.is_dir());
         let again = kyty.prepare(&copy, None, &[]).unwrap().steps;
         assert_eq!(again[0].outcome, StepOutcome::Present);
+    }
+
+    /// The box owner adopted an eden build in a shared folder; this account finds it with its
+    /// own config, a box archive copy first, and nothing when the list is gone.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_another_account_adopted_is_detected_as_this_accounts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home/u");
+        let list = tmp.path().join("emulator-adoptions.json");
+        let rows = r#"[{"emulator":"eden","exe":"/opt/eden/eden.AppImage"},
+            {"emulator":"rpcs3","exe":"/opt/rpcs3.AppImage"},
+            {"emulator":"no-such-emulator","exe":"/opt/x"}]"#;
+        std::fs::write(&list, rows).unwrap();
+        let env = crate::detect::fake::FakeEnv::new(Os::Linux, home.to_str().unwrap())
+            .file("/opt/eden/eden.AppImage")
+            .file("/opt/rpcs3.AppImage")
+            .file("/var/lib/box/emulators/rpcs3/app/AppRun");
+        let h = Hermir::open(Options {
+            prefix: Some(tmp.path().join("prefix")),
+            os: Some(Os::Linux),
+            http: Box::new(FakeHttp::default()),
+            runner: Box::new(FakeRunner::default()),
+            env: Some(Box::new(env)),
+            machine_prefix: Some("/var/lib/box/emulators".into()),
+            machine_adopted: Some(list.clone()),
+            ..Options::default()
+        })
+        .unwrap();
+        let eden = h.emulator("eden").unwrap().best().unwrap().unwrap();
+        assert_eq!(eden.exe, Exe::Path("/opt/eden/eden.AppImage".into()));
+        assert_eq!(eden.kind, InstallKind::Native);
+        assert!(eden.config_root.unwrap().starts_with(&home));
+        let rpcs3 = h.emulator("rpcs3").unwrap().copies().unwrap();
+        let box_copy = Exe::Path("/var/lib/box/emulators/rpcs3/app/AppRun".into());
+        assert_eq!(rpcs3[0].exe, box_copy);
+        assert_eq!(rpcs3.len(), 2);
+        std::fs::remove_file(&list).unwrap();
+        assert!(h.emulator("eden").unwrap().best().unwrap().is_none());
     }
 
     /// Mac paths: Windows reads `/Users/…` as relative, so `adopt` refuses it there.

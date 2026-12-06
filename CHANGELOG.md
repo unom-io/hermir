@@ -30,6 +30,8 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
 - `Options::machine_prefix`: a prefix another account installs into for every account on the
   machine, read only. Its copies are detected as this account's own, with this account's data
   in the OS layout.
+- `Options::machine_adopted`: an `adopted.json` another account keeps for this one, read only.
+  The copies it lists are detected as this account's own, after the machine prefix's.
 - libretro cores from the buildbot into RetroArch's cores directory.
 - `prepare`: answers a copy's first-run questions (the PCSX2 and DuckStation setup wizards,
   DuckStation's update check, Dolphin's statistics question, Cemu's getting-started dialog,
