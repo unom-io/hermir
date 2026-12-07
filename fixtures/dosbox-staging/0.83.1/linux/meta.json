@@ -1,0 +1,25 @@
+{
+  "emulator": "dosbox-staging",
+  "version": "0.83.1",
+  "os": "linux",
+  "kind": "flatpak",
+  "source": {
+    "flatpak": "io.github.dosbox-staging",
+    "commit": "e7115b4e88509c23ad43afaaf090ead87d1edecbd7e044334987183f4d209454"
+  },
+  "captured": {
+    "on": "2026-12-07",
+    "by": "xtask capture"
+  },
+  "files": {
+    "main": "dosbox-staging.conf"
+  },
+  "oracle": {
+    "main": "ini"
+  },
+  "full_writer": false,
+  "created": [
+    "config/dosbox/dosbox-staging.conf",
+    "config/dosbox/shell_history.txt"
+  ]
+}
