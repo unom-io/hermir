@@ -12,7 +12,7 @@ use crate::{parse, render};
 
 /// Exit codes for a step that failed: a config file (7), firmware placed or installed (5).
 const CONFIG_FAILED: i32 = 7;
-const PLACE_FAILED: i32 = 5;
+pub(super) const PLACE_FAILED: i32 = 5;
 
 pub fn apply(h: &Hermir, a: &ApplyArgs) -> Result<Outcome> {
     let video = Video {

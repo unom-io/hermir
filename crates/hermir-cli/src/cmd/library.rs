@@ -2,7 +2,7 @@
 //! `core list`: what a game library asks of hermir.
 use std::path::{Path, PathBuf};
 
-use hermir::{Error, Hermir, Install, Result, SaveKind};
+use hermir::{Error, Hermir, Install, Result, SaveKind, StepOutcome};
 
 use super::Outcome;
 
@@ -131,7 +131,12 @@ pub fn content(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(Outcome::new(&steps, human))
+    let out = Outcome::new(&steps, human);
+    Ok(if steps.iter().any(|s| s.outcome == StepOutcome::Failed) {
+        out.failed(super::config::PLACE_FAILED, "a file was not installed")
+    } else {
+        out
+    })
 }
 
 pub fn firmware(h: &Hermir, emulator: &str, platform: &str) -> Result<Outcome> {
