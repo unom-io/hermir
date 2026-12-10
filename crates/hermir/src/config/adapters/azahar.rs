@@ -2,7 +2,7 @@
 //! made the current one. Each control is `api:controller,…,engine:sdl,maptype:all`, which
 //! reads SDL's game-controller numbers off every pad, so no GUID has to match the SDL Azahar
 //! is built on. The motion device without a GUID is the first pad's gyro.
-use super::{Bindings, Cx, Plan, Seating, beyond, set};
+use super::{Bindings, Cx, Plan, Seating, beyond, get, set};
 use crate::config::ini::qt_value;
 
 pub(super) fn players(cx: &Cx, s: &Seating) -> Plan {
@@ -44,7 +44,11 @@ pub(super) fn players(cx: &Cx, s: &Seating) -> Plan {
         ("motion_device", qt_value("engine:sdl")),
     ];
     let mut edits = set(cx, "main", "Controls", "profile", "0")?;
-    edits.extend(set(cx, "main", "Controls", "profiles\\size", "1")?);
+    // The player's other profiles stay listed: the count only rises to one.
+    let size = get(cx, "main", "Controls", "profiles\\size");
+    if size.and_then(|n| n.parse::<u32>().ok()).unwrap_or(0) == 0 {
+        edits.extend(set(cx, "main", "Controls", "profiles\\size", "1")?);
+    }
     for (key, value) in binds {
         edits.extend(set(
             cx,

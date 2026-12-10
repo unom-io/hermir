@@ -659,6 +659,49 @@ mod tests {
         assert!(text.contains("InputSystem = sdlgamepad\n"));
     }
 
+    /// A player's own way into RetroArch's menu, and Azahar's other profiles, stay theirs.
+    #[test]
+    fn a_players_menu_button_and_profiles_are_kept() {
+        let c = Catalog::embedded().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let snaps = tmp.path().join("snaps");
+        let ra = tmp.path().join("retroarch");
+        std::fs::create_dir_all(&ra).unwrap();
+        let sdl = "input_joypad_driver = \"sdl2\"\n";
+        for (own, guide) in [
+            (format!("{sdl}input_menu_toggle_btn = \"nul\"\n"), true),
+            (format!("{sdl}input_menu_toggle_btn = \"6\"\n"), false),
+            (format!("{sdl}input_enable_hotkey_btn = \"5\"\n"), false),
+            ("input_menu_toggle_gamepad_combo = \"2\"\n".into(), false),
+            // Guide under `udev`: the number means the right stick under `sdl2`.
+            (
+                "input_joypad_driver = \"udev\"\ninput_menu_toggle_btn = \"8\"\n".into(),
+                true,
+            ),
+        ] {
+            std::fs::write(ra.join("retroarch.cfg"), &own).unwrap();
+            run(&c, "retroarch", Os::Linux, &ra, &players(one()), &snaps);
+            let text = read(&ra.join("retroarch.cfg"));
+            assert_eq!(
+                text.contains("input_menu_toggle_btn = \"5\""),
+                guide,
+                "{own}"
+            );
+            assert!(guide || text.contains(own.lines().last().unwrap()), "{own}");
+        }
+        // A file that cannot be read fails the write, as before the read existed.
+        std::fs::write(ra.join("retroarch.cfg"), [0xff, 0xfe]).unwrap();
+        let p = run(&c, "retroarch", Os::Linux, &ra, &players(one()), &snaps);
+        assert!(p.failed(), "{p:?}");
+
+        let az = tmp.path().join("azahar");
+        std::fs::create_dir_all(&az).unwrap();
+        let own = "[Controls]\nprofile=1\nprofiles\\size=2\n";
+        std::fs::write(az.join("qt-config.ini"), own).unwrap();
+        run(&c, "azahar", Os::Linux, &az, &players(one()), &snaps);
+        assert!(read(&az.join("qt-config.ini")).contains("profiles\\size=2\n"));
+    }
+
     #[test]
     fn two_seats_land_in_order_everywhere_keyed_by_index() {
         let c = Catalog::embedded().unwrap();

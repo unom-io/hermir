@@ -3,7 +3,7 @@
 //! one; each seat's slot is the pad's SDL index. On Windows through XInput, on macOS through
 //! GameController (`mfi`: the Mac build has no SDL), whose pads its built-in profiles bind;
 //! only the driver and each player's slot are written.
-use super::{Bindings, Cx, Plan, Seating, beyond, set};
+use super::{Bindings, Cx, Plan, Seating, beyond, get, set};
 use crate::model::Os;
 
 pub(super) fn players(cx: &Cx, s: &Seating) -> Plan {
@@ -32,8 +32,9 @@ pub(super) fn players(cx: &Cx, s: &Seating) -> Plan {
         });
     }
     edits.extend(set(cx, "main", "", "input_joypad_driver", &q("sdl2"))?);
-    // Guide opens the menu.
-    edits.extend(set(cx, "main", "", "input_menu_toggle_btn", &q("5"))?);
+    if guide_is_free(cx) {
+        edits.extend(set(cx, "main", "", "input_menu_toggle_btn", &q("5"))?);
+    }
     for p in players.iter().filter(|p| p.seat <= 16) {
         let n = p.seat;
         // RetroPad B is the south button, A east, Y west, X north.
@@ -78,4 +79,18 @@ pub(super) fn players(cx: &Cx, s: &Seating) -> Plan {
         edits,
         note: beyond(players, 16, "RetroArch"),
     })
+}
+
+/// Whether Guide may open the menu: no pad reaches the menu yet (button, axis or combo), and
+/// Guide is not the hotkey-enable button. A button or axis number is the joypad driver's own,
+/// so one the player set under another driver means another control once this is `sdl2`.
+fn guide_is_free(cx: &Cx) -> bool {
+    let read = |key: &str| get(cx, "main", "", key);
+    let unset = |key: &str, none: &str| read(key).is_none_or(|v| v.is_empty() || v == none);
+    let sdl = read("input_joypad_driver").as_deref() == Some("sdl2");
+    unset("input_menu_toggle_gamepad_combo", "0")
+        && (!sdl
+            || unset("input_menu_toggle_btn", "nul")
+                && unset("input_menu_toggle_axis", "nul")
+                && read("input_enable_hotkey_btn").as_deref() != Some("5"))
 }

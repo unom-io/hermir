@@ -264,6 +264,13 @@ fn set(cx: &Cx, file: &str, section: &str, key: &str, value: &str) -> Result<Vec
     Ok(Edit::set(&path, f, section, key, value))
 }
 
+/// What `key` in `section` of `file` holds before this apply, unquoted; `None` when unset, and
+/// when the file cannot be read: the write that follows fails and says why.
+fn get(cx: &Cx, file: &str, section: &str, key: &str) -> Option<String> {
+    let (path, f) = cx.file(file).ok()?;
+    super::txn::read(&path, f, section, key).ok().flatten()
+}
+
 /// Seats past `ports`, as a note, or nothing.
 fn beyond(players: &[Player], ports: u8, name: &str) -> Option<String> {
     let over: Vec<String> = players
