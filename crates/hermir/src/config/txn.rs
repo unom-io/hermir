@@ -1,8 +1,8 @@
 //! The transaction under every write: a file is snapshotted before its first edit, the edits
 //! of one file are applied to its text in order, and the result lands atomically. `revert`
 //! puts every snapshotted file back byte for byte and forgets the snapshot. The first snapshot
-//! of a file is the one that stays: a second `apply` writes over hermir's own text, not the
-//! player's, and one `revert` undoes the whole session.
+//! of a file stays, so one `revert` undoes the whole session. A file a revert left as a
+//! conflict is the player's, and the next `apply` snapshots it again.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -177,7 +177,11 @@ pub(crate) fn apply_edits(snapshots: &Path, entry_id: &str, edits: &[Edit]) -> V
                 failed(e)
             } else {
                 match std::fs::remove_file(file) {
-                    Ok(()) => step("config", file, StepOutcome::Applied, None),
+                    // Recorded, so a revert leaves a file someone made since as theirs.
+                    Ok(()) => match snap.wrote(file, None) {
+                        Ok(()) => step("config", file, StepOutcome::Applied, None),
+                        Err(e) => failed(e),
+                    },
                     Err(e) => failed(io_note(&e)),
                 }
             });
@@ -225,7 +229,7 @@ pub(crate) fn apply_edits(snapshots: &Path, entry_id: &str, edits: &[Edit]) -> V
         match write_atomic(file, &bytes) {
             Ok(()) => {
                 // What hermir wrote, so a revert can tell whether anyone changed it since.
-                let noted = snap.wrote(file, &bytes);
+                let noted = snap.wrote(file, Some(&bytes));
                 steps.push(match noted {
                     Ok(()) => step("config", file, StepOutcome::Applied, None),
                     Err(e) => failed(e),
@@ -249,9 +253,8 @@ pub fn revert(snapshots: &Path, entry_id: &str, force: bool) -> Vec<PrepareStep>
     let mut left = BTreeMap::new();
     for (key, kept) in std::mem::take(&mut snap.manifest) {
         let file = PathBuf::from(&key);
-        let now = match std::fs::read(&file) {
-            Ok(bytes) => Some(sha256(&bytes)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        let now = match fingerprint(&file) {
+            Ok(now) => now,
             Err(e) => {
                 steps.push(step(
                     "revert",
@@ -265,7 +268,7 @@ pub fn revert(snapshots: &Path, entry_id: &str, force: bool) -> Vec<PrepareStep>
         };
         if !force
             && let Some(wrote) = &kept.wrote
-            && now.as_ref() != Some(wrote)
+            && &now != wrote
         {
             steps.push(step(
                 "revert",
@@ -277,7 +280,7 @@ pub fn revert(snapshots: &Path, entry_id: &str, force: bool) -> Vec<PrepareStep>
                         .into(),
                 ),
             ));
-            left.insert(key, kept);
+            left.insert(key, Kept { left: true, ..kept });
             continue;
         }
         let restored = match &kept.kept {
@@ -328,8 +331,21 @@ pub fn outstanding(snapshots: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What `wrote` holds for a file hermir removed.
+const ABSENT: &str = "absent";
+
+/// The sha256 of what is at `file` now, [`ABSENT`] when nothing is.
+fn fingerprint(file: &Path) -> std::io::Result<String> {
+    match std::fs::read(file) {
+        Ok(bytes) => Ok(sha256(&bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ABSENT.into()),
+        Err(e) => Err(e),
+    }
+}
+
 /// One snapshotted file: the copy of it under `files/` (none when it did not exist), the
-/// sha256 of what hermir last wrote there, and the folders apply created for it.
+/// sha256 of what hermir last left there ([`ABSENT`] after a removal), the folders apply
+/// created for it, and whether a revert left the file as a conflict.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Kept {
     #[serde(default)]
@@ -338,6 +354,8 @@ struct Kept {
     wrote: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     dirs: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    left: bool,
 }
 
 /// The manifest's rows; a manifest from before hermir recorded what it wrote holds the copy's
@@ -386,28 +404,34 @@ impl Snapshot {
         write_atomic(&path, &json).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    /// The file's bytes as they are now, unless it already has a snapshot: the first one
-    /// stays, so it is the player's own and never hermir's.
+    /// The file's bytes as they are now, unless it already has a snapshot: that one is the
+    /// player's, while the file may hold hermir's text or an emulator's save of it. A file a
+    /// revert left as a conflict is the player's now and is snapshotted again.
     fn keep(&mut self, file: &Path) -> Result<(), String> {
         let key = key(file)?;
-        if self.manifest.contains_key(&key) {
+        if self.manifest.get(&key).is_some_and(|row| !row.left) {
             return Ok(());
         }
         let files = self.dir.join("files");
         std::fs::create_dir_all(&files).map_err(|e| format!("{}: {e}", files.display()))?;
         let kept = match std::fs::read(file) {
             Ok(bytes) => {
-                let name = format!("{}.bak", self.manifest.len());
+                // A name no other row holds: a revert drops rows, so the count repeats.
+                let taken = |n: &String| self.manifest.values().any(|k| k.kept.as_ref() == Some(n));
+                let name = (0..)
+                    .map(|i| format!("{i}.bak"))
+                    .find(|n| !taken(n))
+                    .expect("a free name");
                 let at = files.join(&name);
-                write_atomic(&at, &bytes).map_err(|e| format!("{}: {e}", at.display()))?;
+                // The copy is as private as the file: a 0600 config can hold a password.
+                write_atomic_like(&at, &bytes, file)
+                    .map_err(|e| format!("{}: {e}", at.display()))?;
                 Kept {
                     kept: Some(name),
                     ..Default::default()
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Kept {
-                kept: None,
-                wrote: None,
                 // Deepest first, so a revert can remove them in order.
                 dirs: file
                     .ancestors()
@@ -415,6 +439,7 @@ impl Snapshot {
                     .take_while(|d| !d.as_os_str().is_empty() && !d.exists())
                     .map(Path::to_path_buf)
                     .collect(),
+                ..Default::default()
             },
             Err(e) => return Err(format!("{}: {e}", file.display())),
         };
@@ -422,9 +447,10 @@ impl Snapshot {
         self.save()
     }
 
-    fn wrote(&mut self, file: &Path, bytes: &[u8]) -> Result<(), String> {
+    /// What hermir left at `file`: these bytes, or nothing after a removal.
+    fn wrote(&mut self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
         if let Some(k) = self.manifest.get_mut(&key(file)?) {
-            k.wrote = Some(sha256(bytes));
+            k.wrote = Some(bytes.map_or_else(|| ABSENT.into(), sha256));
         }
         self.save()
     }
@@ -457,10 +483,15 @@ fn io_note(e: &std::io::Error) -> String {
 
 /// Writes `bytes` to `path` so that a reader sees the old file or the new one, never half of
 /// either. A link is followed and stays a link: the file it points at gets the new text. The
-/// file keeps its permissions (a 0600 settings file holding a password stays 0600). The new
-/// text is flushed to disk, then renamed over the old, then the folder is flushed; on Windows a
-/// rename the emulator's open handle refuses is retried briefly.
+/// file keeps its permissions (a 0600 settings file holding a password stays 0600), set before
+/// any byte is written. The new text is flushed to disk, then renamed over the old, then the
+/// folder is flushed; on Windows a rename the emulator's open handle refuses is retried briefly.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_like(path, bytes, path)
+}
+
+/// [`write_atomic`], with the permissions of `like` when that exists.
+fn write_atomic_like(path: &Path, bytes: &[u8], like: &Path) -> std::io::Result<()> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
@@ -479,11 +510,11 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     ));
     let written = (|| {
         let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        if let Ok(meta) = std::fs::metadata(&target) {
+        if let Ok(meta) = std::fs::metadata(like) {
             std::fs::set_permissions(&tmp, meta.permissions())?;
         }
+        f.write_all(bytes)?;
+        f.sync_all()?;
         rename(&tmp, &target)
     })();
     if written.is_err() {
@@ -649,6 +680,109 @@ mod tests {
             1,
             "no temp file left behind: {leftovers:?}"
         );
+    }
+
+    #[test]
+    fn a_conflict_left_in_place_is_the_players_at_the_next_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (snaps, a, b) = (
+            tmp.path().join("snaps"),
+            tmp.path().join("a.ini"),
+            tmp.path().join("b.ini"),
+        );
+        std::fs::write(&a, "[UI]\nX = 0\n").unwrap();
+        std::fs::write(&b, "[UI]\nY = 0\n").unwrap();
+        let both = [ini(&a, "UI", "X", "1"), ini(&b, "UI", "Y", "1")];
+        apply_edits(&snaps, "x", &both);
+        // The player changes b.ini mid-session; a.ini reverts, b.ini is a conflict.
+        std::fs::write(&b, "[UI]\nY = 1\nTheme = dark\n").unwrap();
+        revert(&snaps, "x", false);
+        // The next session writes both again, and its revert keeps the player's b.ini.
+        apply_edits(
+            &snaps,
+            "x",
+            &[ini(&a, "UI", "X", "2"), ini(&b, "UI", "Y", "2")],
+        );
+        let steps = revert(&snaps, "x", false);
+        assert!(steps.iter().all(|s| s.outcome == StepOutcome::Applied));
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "[UI]\nX = 0\n");
+        assert_eq!(
+            std::fs::read_to_string(&b).unwrap(),
+            "[UI]\nY = 1\nTheme = dark\n"
+        );
+    }
+
+    /// An emulator saving its settings between two applies changes nothing a revert restores.
+    #[test]
+    fn a_save_between_applies_keeps_the_first_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (snaps, a) = (tmp.path().join("snaps"), tmp.path().join("a.ini"));
+        std::fs::write(&a, "[UI]\nX = 0\n").unwrap();
+        apply_edits(&snaps, "x", &[ini(&a, "UI", "X", "1")]);
+        std::fs::write(&a, "[UI]\nX = 1\nLastGame = foo\n").unwrap();
+        apply_edits(&snaps, "x", &[ini(&a, "UI", "X", "2")]);
+        std::fs::write(&a, "[UI]\nX = 2\nLastGame = bar\n").unwrap();
+        assert_eq!(revert(&snaps, "x", false)[0].outcome, StepOutcome::Conflict);
+        assert_eq!(revert(&snaps, "x", true)[0].outcome, StepOutcome::Applied);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "[UI]\nX = 0\n");
+    }
+
+    #[test]
+    fn a_new_snapshot_never_takes_the_name_of_one_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (snaps, a, b) = (
+            tmp.path().join("snaps"),
+            tmp.path().join("a.ini"),
+            tmp.path().join("b.ini"),
+        );
+        std::fs::write(&a, "[UI]\nX = 0\n").unwrap();
+        std::fs::write(&b, "[UI]\nY = 0\n").unwrap();
+        apply_edits(
+            &snaps,
+            "x",
+            &[ini(&a, "UI", "X", "1"), ini(&b, "UI", "Y", "1")],
+        );
+        std::fs::write(&b, "[UI]\nY = 1\nTheme = dark\n").unwrap();
+        revert(&snaps, "x", false);
+        apply_edits(&snaps, "x", &[ini(&a, "UI", "X", "2")]);
+        revert(&snaps, "x", true);
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "[UI]\nY = 0\n");
+    }
+
+    #[test]
+    fn a_file_made_after_a_removal_is_left_to_its_maker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (snaps, file) = (tmp.path().join("snaps"), tmp.path().join("pad.xml"));
+        std::fs::write(&file, "old pad").unwrap();
+        let gone = Edit::Remove { file: file.clone() };
+        assert_eq!(
+            apply_edits(&snaps, "x", &[gone])[0].outcome,
+            StepOutcome::Applied
+        );
+        std::fs::write(&file, "the player's new pad").unwrap();
+        assert_eq!(revert(&snaps, "x", false)[0].outcome, StepOutcome::Conflict);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "the player's new pad"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_is_as_private_as_its_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (snaps, file) = (tmp.path().join("snaps"), tmp.path().join("retroarch.cfg"));
+        std::fs::write(&file, "cheevos_password = \"secret\"\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        apply_edits(
+            &snaps,
+            "x",
+            &[ini(&file, "", "video_fullscreen", "\"true\"")],
+        );
+        let bak = snaps.join("x/files/0.bak");
+        let mode = std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 
     #[test]

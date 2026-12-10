@@ -349,7 +349,8 @@ file are applied to its text in order, and the result lands atomically (a unique
 fsync, rename; links followed, permissions kept). The first snapshot of a file is the one that
 stays, so a second apply writes over hermir's own text, not the player's, and one `revert`
 undoes the whole session and forgets the snapshot. A file the emulator rewrote after hermir
-wrote it is a **conflict**: `revert` leaves it and says so, unless forced. A crash mid-apply
+wrote it is a **conflict**: `revert` leaves it and says so, unless forced. The next apply
+takes the file it left as the player's and snapshots it again. A crash mid-apply
 leaves a snapshot that `hermir config revert` finishes. With `Options::state_dir` the snapshots,
 `.save-backups` and the lock `apply`, `revert` and `import_unit` hold live there instead: one
 per account on a prefix the accounts share.
