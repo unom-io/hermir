@@ -13,12 +13,25 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, Result};
 
+/// An emulator's release: an AppImage unpacks itself by running, also when it is all an
+/// archive held.
 pub fn extract(archive: &Path, dest: &Path) -> Result<()> {
+    extract_with(archive, dest, true)
+}
+
+/// Files that are never run here: a player's firmware, a libretro core. An AppImage among them
+/// stays a file, and a bare one is refused.
+pub fn extract_files(archive: &Path, dest: &Path) -> Result<()> {
+    extract_with(archive, dest, false)
+}
+
+fn extract_with(archive: &Path, dest: &Path, run_appimage: bool) -> Result<()> {
     fs::create_dir_all(dest).map_err(|e| Error::io("create", dest, e))?;
     let name = archive
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
+    let is_appimage = run_appimage && name.ends_with(".appimage");
     if name.ends_with(".zip") {
         unzip(archive, dest)?;
     } else if name.ends_with(".7z") {
@@ -29,7 +42,7 @@ pub fn extract(archive: &Path, dest: &Path) -> Result<()> {
         untar(archive, dest, |f| lzma_rust2::XzReader::new(f, true))?;
     } else if name.ends_with(".dmg") {
         dmg(archive, dest)?;
-    } else if name.ends_with(".appimage") {
+    } else if is_appimage {
         appimage(archive, dest)?;
     } else {
         return Err(Error::Place {
@@ -39,12 +52,51 @@ pub fn extract(archive: &Path, dest: &Path) -> Result<()> {
     }
     drop_apple_doubles(dest)?;
     strip_single_top_dir(dest)?;
-    if let Some(inner) = lone_appimage(dest) {
+    // What an AppImage unpacked is its own: it ran already.
+    if !is_appimage {
+        let root = fs::canonicalize(dest).map_err(|e| Error::io("resolve", dest, e))?;
+        links_stay_inside(archive, &root, &root)?;
+    }
+    if let Some(inner) = lone_appimage(dest).filter(|_| run_appimage) {
         appimage(&inner, dest)?;
         fs::remove_file(&inner).map_err(|e| Error::io("remove", &inner, e))?;
         strip_single_top_dir(dest)?;
     }
     close_modes(dest)
+}
+
+/// Refuses the tree when a link in it resolves outside `root` (canonical), through the links
+/// on its way. Each target was read alone as it came out ([`link_stays_inside`]), and a stripped
+/// top folder moves the root down one level.
+fn links_stay_inside(archive: &Path, root: &Path, dir: &Path) -> Result<()> {
+    for e in fs::read_dir(dir).map_err(|e| Error::io("read", dir, e))? {
+        let path = e.map_err(|e| Error::io("read", dir, e))?.path();
+        let meta = fs::symlink_metadata(&path).map_err(|e| Error::io("stat", &path, e))?;
+        if meta.file_type().is_symlink() && !resolves_inside(root, &path) {
+            let rel = path.strip_prefix(root).unwrap_or(&path);
+            let why = format!("link {} leaves the archive", rel.display());
+            return Err(refuse(archive, why));
+        } else if meta.is_dir() {
+            links_stay_inside(archive, root, &path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether the link at `link` resolves under `root`. A dangling link (a Qt framework's
+/// `Headers`) is judged by the deepest part of its target that exists; what follows that part
+/// may only go further down.
+fn resolves_inside(root: &Path, link: &Path) -> bool {
+    let Ok(target) = fs::read_link(link) else {
+        return false;
+    };
+    let full = link.parent().unwrap_or(root).join(target);
+    let parts: Vec<Component> = full.components().collect();
+    (1..=parts.len()).rev().find_map(|n| {
+        let real = fs::canonicalize(parts[..n].iter().collect::<PathBuf>()).ok()?;
+        let below = parts[n..].iter().all(|c| matches!(c, Component::Normal(_)));
+        Some(below && real.starts_with(root))
+    }) == Some(true)
 }
 
 /// Takes setuid, setgid, sticky, group-write and other-write off everything under `dir`. An
@@ -841,6 +893,51 @@ mod tests {
         assert!(fs::symlink_metadata(out.join("Top")).unwrap().is_symlink());
         refused("a.tar.gz", &tar_gz(&[T::Link("Top", "/")]));
         refused("a.zip", &zip_links(&[], &[("Top", "..")]));
+    }
+
+    /// Each target reads as inside alone; resolved through the links before it, it is not.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_through_other_links_is_refused() {
+        let climb = "d/up/d/up/d/up/../../../../evil";
+        refused(
+            "a.tar.gz",
+            &tar_gz(&[T::Dir("d"), T::Link("d/up", ".."), T::Link("x", climb)]),
+        );
+        // Inside the single top folder, and outside once that folder is stripped.
+        refused(
+            "a.zip",
+            &zip_links(&[("Top/emu", b"elf")], &[("Top/up", "..")]),
+        );
+        // A dangling link that stays inside is a release's own (a Qt framework's `Headers`).
+        let (_dir, out, r) = try_extract(
+            "a.tar.gz",
+            &tar_gz(&[T::File("lib/Qt", b"so"), T::Link("Headers", "lib/Headers")]),
+        );
+        r.unwrap();
+        assert!(fs::symlink_metadata(out.join("Headers")).is_ok());
+    }
+
+    /// A firmware archive's AppImage is never run: it stays a file, and a bare one is refused.
+    #[cfg(unix)]
+    #[test]
+    fn files_never_run_an_appimage() {
+        let dir = tempfile::tempdir().unwrap();
+        let ran = dir.path().join("ran");
+        let script = format!("#!/bin/sh\ntouch {}\n", ran.display());
+        let zip = dir.path().join("Firmware.zip");
+        fs::write(
+            &zip,
+            zip_with(&[("fw/Firmware.AppImage", script.as_bytes())]),
+        )
+        .unwrap();
+        let out = dir.path().join("out");
+        extract_files(&zip, &out).unwrap();
+        assert!(out.join("Firmware.AppImage").is_file());
+        let bare = dir.path().join("Firmware.AppImage");
+        fs::write(&bare, &script).unwrap();
+        assert!(extract_files(&bare, &dir.path().join("out2")).is_err());
+        assert!(!ran.exists(), "the AppImage ran");
     }
 
     #[cfg(unix)]

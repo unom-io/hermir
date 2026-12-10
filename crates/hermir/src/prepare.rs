@@ -451,7 +451,7 @@ fn unpack(archive: &Path, into: &Path, present: &str) -> PrepareStep {
     }
     let staging = into.with_extension("hermir-part");
     let _ = std::fs::remove_dir_all(&staging);
-    let moved = crate::channel::extract::extract(archive, &staging)
+    let moved = crate::channel::extract::extract_files(archive, &staging)
         .map_err(|e| e.to_string())
         .and_then(|()| move_into(&staging, into).map_err(|e| e.to_string()));
     let _ = std::fs::remove_dir_all(&staging);
