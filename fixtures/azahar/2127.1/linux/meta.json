@@ -1,0 +1,26 @@
+{
+  "emulator": "azahar",
+  "version": "2127.1",
+  "os": "linux",
+  "kind": "flatpak",
+  "source": {
+    "flatpak": "org.azahar_emu.Azahar",
+    "commit": "9bcc62a653d25b3959776eef4521f4d704b6589396e09e98ee015c3e6211412d"
+  },
+  "captured": {
+    "on": "2026-12-07",
+    "by": "xtask capture"
+  },
+  "files": {
+    "main": "qt-config.ini"
+  },
+  "oracle": {
+    "main": "ini"
+  },
+  "full_writer": false,
+  "created": [
+    "config/azahar-emu/qt-config.ini",
+    "data/azahar-emu/log/azahar_log.txt",
+    "data/azahar-emu/nand/data/00000000000000000000000000000000/sysdata/00010017/00000000/config"
+  ]
+}

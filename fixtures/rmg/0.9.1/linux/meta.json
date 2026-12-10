@@ -1,0 +1,41 @@
+{
+  "emulator": "rmg",
+  "version": "0.9.1",
+  "os": "linux",
+  "kind": "flatpak",
+  "source": {
+    "flatpak": "com.github.Rosalie241.RMG",
+    "commit": "66eccf3ed7b300091a38528abf3c79222731916a1c6cadd13800821787743d66"
+  },
+  "captured": {
+    "on": "2026-12-07",
+    "by": "xtask capture"
+  },
+  "files": {
+    "main": "mupen64plus.cfg"
+  },
+  "oracle": {
+    "main": "ini"
+  },
+  "masks": [
+    {
+      "file": "main",
+      "section": "Core",
+      "key": "ScreenshotPath"
+    },
+    {
+      "file": "main",
+      "section": "Core",
+      "key": "SaveStatePath"
+    },
+    {
+      "file": "main",
+      "section": "Core",
+      "key": "SaveSRAMPath"
+    }
+  ],
+  "full_writer": false,
+  "created": [
+    "config/RMG/mupen64plus.cfg"
+  ]
+}
