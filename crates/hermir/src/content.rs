@@ -293,7 +293,9 @@ fn pfs0(f: &mut fs::File) -> Result<Vec<PfsFile>, String> {
             let name = String::from_utf8_lossy(names.get(at..end).unwrap_or_default()).into_owned();
             Ok(PfsFile {
                 name,
-                offset: data + le64(&e[0..8]),
+                offset: data
+                    .checked_add(le64(&e[0..8]))
+                    .ok_or("not an NSP (bad entry)")?,
                 size: le64(&e[8..16]),
             })
         })
@@ -305,7 +307,7 @@ fn ticket_title(f: &mut fs::File, t: &PfsFile) -> Option<u64> {
     if t.size < 0x2B0 {
         return None;
     }
-    f.seek(SeekFrom::Start(t.offset + 0x2A0)).ok()?;
+    f.seek(SeekFrom::Start(t.offset.checked_add(0x2A0)?)).ok()?;
     let mut id = [0u8; 8];
     f.read_exact(&mut id).ok()?;
     Some(u64::from_be_bytes(id))
@@ -651,6 +653,17 @@ mod tests {
             out.extend(b);
         }
         out
+    }
+
+    #[test]
+    fn an_entry_offset_past_the_end_of_numbers_is_no_nsp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("bad.nsp");
+        let mut bytes = nsp(&[("a.tik", Some(1))]);
+        bytes[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        let r = pfs0(&mut fs::File::open(&path).unwrap());
+        assert!(r.is_err());
     }
 
     #[test]
