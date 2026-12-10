@@ -1497,6 +1497,11 @@ pub enum Channel {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         /// What makes the copy keep its files beside the exe.
         portable: Option<Portable>,
+        /// The project publishes each OS's build in a release of its own, so the latest may
+        /// lack this OS's: the newest of the last 20 releases that has it stands in. Without
+        /// it, a latest release with no matching asset is an error, as a renamed asset is.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        per_os_releases: bool,
     },
     /// A fixed URL, for projects without GitHub releases. Bumped by catalog PRs.
     Url {

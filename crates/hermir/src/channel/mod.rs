@@ -48,7 +48,12 @@ pub fn resolve(entry: &Entry, os: Os, http: &dyn Http) -> Result<Resolved> {
             release: format!("flathub:{flatpak}"),
             digest: None,
         },
-        Channel::Github { github, asset, .. } => github::resolve(http, &entry.id, github, asset)?,
+        Channel::Github {
+            github,
+            asset,
+            per_os_releases,
+            ..
+        } => github::resolve(http, &entry.id, github, asset, *per_os_releases)?,
         Channel::Url {
             url: u,
             version,

@@ -269,6 +269,10 @@
               "description": "`owner/repo`.",
               "type": "string"
             },
+            "per_os_releases": {
+              "description": "The project publishes each OS's build in a release of its own, so the latest may\nlack this OS's: the newest of the last 20 releases that has it stands in. Without\nit, a latest release with no matching asset is an error, as a renamed asset is.",
+              "type": "boolean"
+            },
             "portable": {
               "anyOf": [
                 {

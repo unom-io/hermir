@@ -12,16 +12,21 @@ pub fn resolve(
     emulator: &str,
     repo: &str,
     filter: &AssetFilter,
+    per_os_releases: bool,
 ) -> Result<Resolved> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let latest = http.get_json(&url)?;
     if let Some(found) = pick(emulator, repo, filter, &latest)? {
         return Ok(found);
     }
-    // A project that publishes one OS's build under its own tag (KytyPS5) leaves the latest
+    // A project that publishes each OS's build under its own tag (KytyPS5) leaves the latest
     // release without this OS's asset: the newest recent release that has it stands in.
-    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=20");
-    let recent = http.get_json(&url).unwrap_or(serde_json::Value::Null);
+    let recent = match per_os_releases {
+        true => http.get_json(&format!(
+            "https://api.github.com/repos/{repo}/releases?per_page=20"
+        ))?,
+        false => serde_json::Value::Null,
+    };
     for rel in recent.as_array().into_iter().flatten() {
         let skip =
             rel["draft"].as_bool() == Some(true) || rel["prerelease"].as_bool() == Some(true);
@@ -168,7 +173,7 @@ mod tests {
             all: vec!["windows-x64-qt".into(), ".7z".into()],
             none: vec![],
         };
-        let r = resolve(&http, "pcsx2", "PCSX2/pcsx2", &f).unwrap();
+        let r = resolve(&http, "pcsx2", "PCSX2/pcsx2", &f, false).unwrap();
         assert_eq!(r.version.as_deref(), Some("2.8.2"));
         assert_eq!(r.release, "v2.8.2@2026-09-20:ab");
         assert_eq!(r.size, Some(10));
@@ -183,14 +188,14 @@ mod tests {
             none: vec![],
         };
         assert!(matches!(
-            resolve(&http, "pcsx2", "PCSX2/pcsx2", &f),
+            resolve(&http, "pcsx2", "PCSX2/pcsx2", &f, false),
             Err(Error::Catalog { .. })
         ));
         let f = AssetFilter::Name {
             name: "nope.zip".into(),
         };
         assert!(matches!(
-            resolve(&http, "pcsx2", "PCSX2/pcsx2", &f),
+            resolve(&http, "pcsx2", "PCSX2/pcsx2", &f, false),
             Err(Error::Catalog { .. })
         ));
     }
@@ -218,9 +223,20 @@ mod tests {
             all: vec!["linux-x86_64".into(), ".tar.gz".into()],
             none: vec![],
         };
-        let r = resolve(&http, "kyty", "K/Kyty", &f).unwrap();
+        let r = resolve(&http, "kyty", "K/Kyty", &f, true).unwrap();
         assert_eq!(r.file_name.as_deref(), Some("Kyty-a-Linux-x86_64.tar.gz"));
         assert!(r.release.starts_with("Kyty-2026-11-25-a@"), "{}", r.release);
+        // Elsewhere an asset gone from the latest release is a renamed one, never an old build.
+        assert!(matches!(
+            resolve(&http, "kyty", "K/Kyty", &f, false),
+            Err(Error::Catalog { .. })
+        ));
+        // The list failing is the network's failure, not the catalog's.
+        http.json.remove(&format!("{api}?per_page=20"));
+        assert!(matches!(
+            resolve(&http, "kyty", "K/Kyty", &f, true),
+            Err(Error::Network { .. })
+        ));
     }
 
     /// Vita3K's `windows-latest.zip`: the same tag, published the same day, rebuilt in place.
@@ -244,14 +260,14 @@ mod tests {
         let mut http = FakeHttp::default();
         http.json
             .insert(url.into(), rel("2026-09-20T02:00:00Z", 7, &"a".repeat(64)));
-        let morning = resolve(&http, "vita3k", "Vita3K/Vita3K", &f).unwrap();
+        let morning = resolve(&http, "vita3k", "Vita3K/Vita3K", &f, false).unwrap();
         assert_eq!(
             morning.release,
             "continuous@2026-09-20T02:00:00Z#7:aaaaaaaaaaaaaaaa"
         );
         http.json
             .insert(url.into(), rel("2026-09-20T18:00:00Z", 8, &"b".repeat(64)));
-        let evening = resolve(&http, "vita3k", "Vita3K/Vita3K", &f).unwrap();
+        let evening = resolve(&http, "vita3k", "Vita3K/Vita3K", &f, false).unwrap();
         assert_ne!(morning.release, evening.release);
     }
 
