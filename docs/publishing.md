@@ -18,7 +18,8 @@ Both share one version, `[workspace.package].version` in the root `Cargo.toml`.
 2. Move `Unreleased` in [`CHANGELOG.md`](../CHANGELOG.md) under the new version.
 3. `cargo publish --workspace --dry-run` — packages each crate and builds it from its tarball,
    `hermir` first.
-4. Commit, tag `v<version>`, push the tag.
+4. Commit to `main` and push it, then tag `v<version>` and push the tag. `release.yml` stops
+   before building when the tag is not `v` and that version, or its commit is not on `main`.
 
 A published version is permanent: it can be yanked (`cargo yank`), never replaced. Release
 archive names — `hermir-v<version>-<target>.tar.gz` with the binary at the root — are what

@@ -7,7 +7,26 @@ permissions:
   contents: write
 
 jobs:
+  # A tag that names another version, or a commit off main, publishes nothing: crates.io keeps
+  # whatever it is given.
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: the tag names this version, on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          read -r pkg dep < <(python3 -c 'import tomllib; w = tomllib.load(open("Cargo.toml", "rb"))["workspace"]; print(w["package"]["version"], w["dependencies"]["hermir"]["version"])')
+          [ "$TAG" = "v$pkg" ] || { echo "::error::tag $TAG, but Cargo.toml is $pkg"; exit 1; }
+          [ "$dep" = "$pkg" ] || { echo "::error::hermir's dependency version is $dep, not $pkg"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$TAG is not on main"; exit 1; }
+
   build:
+    needs: verify
     strategy:
       matrix:
         include:
@@ -34,10 +53,12 @@ jobs:
       - run: cargo build --release -p hermir-cli --features enumerate-static --target ${{ matrix.target }}
       - name: package
         shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           mkdir -p out
           cp target/${{ matrix.target }}/release/${{ matrix.bin }} out/
-          cd out && tar czf ../hermir-${{ github.ref_name }}-${{ matrix.target }}.tar.gz ${{ matrix.bin }}
+          cd out && tar czf "../hermir-$TAG-${{ matrix.target }}.tar.gz" ${{ matrix.bin }}
       - uses: softprops/action-gh-release@v2
         with:
           files: hermir-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
