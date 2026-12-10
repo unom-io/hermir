@@ -183,7 +183,7 @@ fn first_run(
             if *when_unset && ini_get(&text, section, key).is_some_and(|v| !v.is_empty()) {
                 return step("first_run", &path, StepOutcome::Present, None);
             }
-            let value = &value.replace("{root}", &root.to_string_lossy());
+            let value = &fill(value, "{root}", &root.to_string_lossy());
             match ini_set(&text, section, key, value) {
                 Err(why) => step("first_run", &path, StepOutcome::Failed, Some(why)),
                 Ok(None) => step("first_run", &path, StepOutcome::Present, None),
@@ -395,7 +395,7 @@ fn keys(root: &Path, dir: &Path, keys: &[FirmwareKey], firmware: &[PathBuf]) -> 
             steps.push(placed);
             continue;
         }
-        let value = k.value.replace("{path}", &placed.target.to_string_lossy());
+        let value = fill(&k.value, "{path}", &placed.target.to_string_lossy());
         let written = match ini_set(&text, &k.section, &k.key, &value) {
             Err(why) => step("firmware_key", &path, StepOutcome::Failed, Some(why)),
             Ok(None) => step("firmware_key", &path, StepOutcome::Present, None),
@@ -427,6 +427,21 @@ fn missing(dir: &Path, note: Option<&str>) -> PrepareStep {
         StepOutcome::Failed,
         Some(format!("missing: {}", note.unwrap_or("firmware"))),
     )
+}
+
+/// `template` with `name` replaced by `with`. A TOML literal string (`'…'`) cannot hold a `'`,
+/// so a path with one (`C:\Users\O'Brien`) makes it a basic string, escaped.
+fn fill(template: &str, name: &str, with: &str) -> String {
+    match template
+        .strip_prefix('\'')
+        .and_then(|t| t.strip_suffix('\''))
+    {
+        Some(inner) if with.contains('\'') => {
+            let raw = inner.replace(name, with);
+            format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\""))
+        }
+        _ => template.replace(name, with),
+    }
 }
 
 fn any_match(dir: &Path, patterns: &[String]) -> bool {
@@ -577,6 +592,20 @@ mod tests {
     use crate::catalog::Catalog;
     use crate::channel::flatpak::fake::FakeRunner;
     use crate::model::InstallKind;
+
+    #[test]
+    fn a_path_with_an_apostrophe_stays_one_toml_string() {
+        let v = fill("'{root}/saves'", "{root}", r"C:\Users\O'Brien\melonDS");
+        assert_eq!(v, r#""C:\\Users\\O'Brien\\melonDS/saves""#);
+        let text = ini_set("", "Instance0", "SaveFilePath", &v)
+            .unwrap()
+            .unwrap();
+        assert!(text.contains(&format!("SaveFilePath = {v}")));
+        assert_eq!(
+            fill("'{root}/saves'", "{root}", "/home/u"),
+            "'/home/u/saves'"
+        );
+    }
 
     #[test]
     fn globs_match_firmware_names() {
