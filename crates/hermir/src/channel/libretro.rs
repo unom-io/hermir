@@ -2,7 +2,7 @@
 //! RetroArch's own core updater fetches, so a core that "isn't installed" is one call away.
 use std::path::Path;
 
-use crate::channel::extract::extract;
+use crate::channel::extract::extract_files;
 use crate::channel::http::Http;
 use crate::error::{Error, Result};
 use crate::model::Os;
@@ -61,7 +61,7 @@ pub fn install_core(
     progress.on(Event::Extracting);
     let out = tmp.join(format!("{core}.extract"));
     let _ = std::fs::remove_dir_all(&out);
-    extract(&zip, &out)?;
+    extract_files(&zip, &out)?;
     let _ = std::fs::remove_file(&zip);
     std::fs::create_dir_all(cores_dir).map_err(|e| Error::io("create", cores_dir, e))?;
     let mut placed = None;

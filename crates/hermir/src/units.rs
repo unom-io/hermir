@@ -358,7 +358,10 @@ pub fn import(
     })
 }
 
+/// `dest`'s save replaced by the one in `tar`, which is read whole first: a tar refused leaves
+/// the save as it was.
 fn replace_folder(dest: &Path, keep: &[String], tar: &[u8]) -> Result<(), String> {
+    let entries = read_tar(tar)?;
     if keep.is_empty() {
         if dest.exists() {
             fs::remove_dir_all(dest).map_err(|e| format!("clear {}: {e}", dest.display()))?;
@@ -370,7 +373,7 @@ fn replace_folder(dest: &Path, keep: &[String], tar: &[u8]) -> Result<(), String
         }
     }
     fs::create_dir_all(dest).map_err(|e| format!("create {}: {e}", dest.display()))?;
-    unpack(tar, dest)
+    write_entries(entries, dest)
 }
 
 fn backup(src: &Path, keep: &[String], to: &Path) -> Result<(), String> {
@@ -429,13 +432,15 @@ pub fn pack(dir: &Path, keep: &[String]) -> Result<Vec<u8>, String> {
     b.into_inner().map_err(|e| format!("pack: {e}"))
 }
 
-/// Writes a tar's regular files under `dir`. An entry that would land outside it is refused
-/// before anything is written.
-pub fn unpack(bytes: &[u8], dir: &Path) -> Result<(), String> {
+/// A tar's regular files as `(relative path, bytes)`; refused whole when one entry is not a
+/// file or would land outside its folder.
+fn read_tar(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut entries = Vec::new();
     let mut a = tar::Archive::new(bytes);
+    let mut end = 0;
     for e in a.entries().map_err(|e| format!("read the save: {e}"))? {
         let mut e = e.map_err(|e| format!("read the save: {e}"))?;
+        end = (e.raw_file_position() + e.size()).next_multiple_of(512);
         let kind = e.header().entry_type();
         if kind.is_dir() {
             continue;
@@ -460,6 +465,18 @@ pub fn unpack(bytes: &[u8], dir: &Path) -> Result<(), String> {
             .map_err(|e| format!("read the save: {e}"))?;
         entries.push((parts.join("/"), data));
     }
+    // A tar cut between two entries still reads; only the two zero blocks after the last prove
+    // that nothing is missing.
+    let marker = usize::try_from(end)
+        .ok()
+        .and_then(|end| bytes.get(end..)?.get(..1024));
+    if !marker.is_some_and(|m| m.iter().all(|&b| b == 0)) {
+        return Err("the save is cut short".into());
+    }
+    Ok(entries)
+}
+
+fn write_entries(entries: Vec<(String, Vec<u8>)>, dir: &Path) -> Result<(), String> {
     for (rel, data) in entries {
         let dest = join_rel(dir, &rel);
         if let Some(p) = dest.parent() {

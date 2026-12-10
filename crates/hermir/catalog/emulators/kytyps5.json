@@ -14,7 +14,8 @@
           ".tar.gz"
         ]
       },
-      "exe": "kyty_emulator"
+      "exe": "kyty_emulator",
+      "per_os_releases": true
     },
     "windows": {
       "github": "KytyPS5/KytyPS5",
@@ -24,7 +25,8 @@
           ".zip"
         ]
       },
-      "exe": "kyty_emulator.exe"
+      "exe": "kyty_emulator.exe",
+      "per_os_releases": true
     },
     "macos": {
       "github": "KytyPS5/KytyPS5",
@@ -34,7 +36,8 @@
           ".zip"
         ]
       },
-      "exe": "kyty_emulator"
+      "exe": "kyty_emulator",
+      "per_os_releases": true
     }
   },
   "detect": {

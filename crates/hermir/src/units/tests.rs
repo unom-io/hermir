@@ -344,6 +344,34 @@ fn a_tar_from_the_old_plugin_imports_and_a_hostile_one_writes_nothing() {
     );
     assert!(err.is_err());
     assert!(!tmp.path().join("etc").exists());
+    assert_eq!(
+        fs::read(root.join("dev_hdd0/home/00000001/savedata/BLES00932-SAVE/PARAM.SFO")).unwrap(),
+        b"sfo!",
+        "the refused tar leaves the save as it was"
+    );
+    // A tar cut after a whole entry, and an empty file, are refused the same way.
+    let whole = fs::read(&old).unwrap();
+    for cut in [&whole[..1024], &[][..]] {
+        fs::write(&bad, cut).unwrap();
+        let err = import(
+            e,
+            Os::Linux,
+            &copy("rpcs3", &root),
+            &env,
+            "ps3",
+            None,
+            &[SaveKind::Save],
+            "BLES00932-SAVE.tar",
+            &bad,
+            &[],
+            &tmp.path().join("bk"),
+        );
+        assert!(err.is_err(), "{} bytes", cut.len());
+    }
+    assert_eq!(
+        fs::read(root.join("dev_hdd0/home/00000001/savedata/BLES00932-SAVE/PARAM.SFO")).unwrap(),
+        b"sfo!"
+    );
     // Names never carry a path.
     assert!(
         export(

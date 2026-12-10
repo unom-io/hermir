@@ -185,9 +185,17 @@ impl Store {
         let app = self.app_dir(id);
         fs::create_dir_all(&app).map_err(|e| Error::io("create", &app, e))?;
         let (old, stopped) = self.manifests(id)?;
-        let shipped = |rel: &str, hash: &str| {
-            old.get(rel).is_some_and(|h| h == hash) || stopped.get(rel).is_some_and(|h| h == hash)
+        // Where the disk folds case, `TR/de.qm` is the file a manifest knows as `tr/de.qm`.
+        let fold = |rel: &str| match cfg!(any(windows, target_os = "macos")) {
+            true => rel.to_ascii_lowercase(),
+            false => rel.to_string(),
         };
+        let known: BTreeSet<(String, &str)> = old
+            .iter()
+            .chain(&stopped)
+            .map(|(rel, h)| (fold(rel), h.as_str()))
+            .collect();
+        let shipped = |rel: &str, hash: &str| known.contains(&(fold(rel), hash));
         let mut files = Vec::new();
         walk(fresh, fresh, &mut files)?;
         let ships: BTreeSet<&str> = files.iter().map(String::as_str).collect();
@@ -237,13 +245,16 @@ impl Store {
             remove_leaf(&app.join(at), id)?;
             placed.removed.push(at.clone());
         }
-        for (rel, to) in moves {
-            let dest = app.join(&to);
+        for (rel, to) in &moves {
+            let dest = app.join(to);
             if let Some(parent) = dest.parent() {
                 fs::create_dir_all(parent).map_err(|e| Error::io("create", parent, e))?;
             }
             move_entry(&fresh.join(rel), &dest, id)?;
         }
+        // A path that now holds this release's file under a name it renamed in case is kept.
+        let placed_here: BTreeSet<(String, &str)> =
+            new.iter().map(|(rel, h)| (fold(rel), h.as_str())).collect();
         let gone: BTreeSet<&String> = old.keys().chain(stopped.keys()).collect();
         for rel in gone {
             if new.contains_key(rel) || blocker(&app, rel)?.is_some() {
@@ -251,12 +262,22 @@ impl Store {
             }
             if let OnDisk::Leaf(h) = on_disk(&app.join(rel))?
                 && shipped(rel, &h)
+                && !placed_here.contains(&(fold(rel), h.as_str()))
             {
                 remove_leaf(&app.join(rel), id)?;
                 placed.removed.push(rel.clone());
             }
         }
         prune_empty_dirs(&app)?;
+        // A `.new` beside the previous release's folder, which went with its files, takes its
+        // place: a folder that became a file or a link.
+        for (rel, to) in moves.iter().filter(|(rel, to)| *rel != to) {
+            let at = app.join(rel);
+            if matches!(on_disk(&at)?, OnDisk::Absent) {
+                move_entry(&app.join(to), &at, id)?;
+                placed.kept_modified.retain(|k| k != *rel);
+            }
+        }
         let _ = fs::remove_dir_all(fresh);
         let mp = self.manifest_path(id);
         fs::rename(&next, &mp).map_err(|e| Error::io("rename", &mp, e))?;
@@ -871,6 +892,42 @@ mod tests {
         let p = s.place("emu", &fresh).unwrap();
         assert_eq!(read(app.join("lib/x.so")), "x");
         assert_eq!(p.removed, vec!["lib"]);
+    }
+
+    #[test]
+    fn a_file_where_a_folder_was_replaces_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path()).unwrap();
+        let app = s.app_dir("emu");
+        let fresh = dir.path().join("fresh");
+        tree(&fresh, &[("emu.exe", "1"), ("lib/x.so", "x")]);
+        s.place("emu", &fresh).unwrap();
+        tree(&fresh, &[("emu.exe", "2"), ("lib", "a file")]);
+        let p = s.place("emu", &fresh).unwrap();
+        assert_eq!(read(app.join("lib")), "a file");
+        assert!(!app.join("lib.new").exists());
+        assert!(p.kept_modified.is_empty());
+    }
+
+    /// Where names differ only in case, a release that renames a folder that way keeps its file.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn a_rename_in_case_alone_keeps_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path()).unwrap();
+        let app = s.app_dir("emu");
+        let fresh = dir.path().join("fresh");
+        tree(&fresh, &[("emu.exe", "1"), ("tr/de.qm", "de")]);
+        s.place("emu", &fresh).unwrap();
+        tree(&fresh, &[("emu.exe", "2"), ("TR/de.qm", "de")]);
+        s.place("emu", &fresh).unwrap();
+        assert_eq!(read(app.join("TR/de.qm")), "de");
+        // New bytes under the new case replace the old file, which is the release's, not a .new.
+        tree(&fresh, &[("emu.exe", "3"), ("Tr/de.qm", "de 3")]);
+        let p = s.place("emu", &fresh).unwrap();
+        assert_eq!(read(app.join("Tr/de.qm")), "de 3");
+        assert!(p.kept_modified.is_empty(), "{p:?}");
+        assert!(!app.join("Tr/de.qm.new").exists());
     }
 
     #[test]
