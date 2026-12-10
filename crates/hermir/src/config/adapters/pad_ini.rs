@@ -2,6 +2,8 @@
 //! in `[Pad<n>]`, with the face buttons named differently in each. Pads 1 and 2 are the ports,
 //! 3–5 port 1's multitap and 6–8 port 2's, so a third player turns port 1's on. A pad with a
 //! type is plugged in whether or not a device is behind it: a seat without one has none.
+//! The analog toggle stays unwritten: Guide, the one pad button it could take, is where a
+//! player puts the emulator's pause menu.
 use super::{Bindings, Cx, Plan, beyond, set};
 use crate::model::Player;
 
@@ -74,7 +76,6 @@ pub(super) fn players(
             ("R2", format!("{d}/+RightTrigger")),
             ("L3", format!("{d}/LeftStick")),
             ("R3", format!("{d}/RightStick")),
-            ("Analog", format!("{d}/Guide")),
             ("LUp", format!("{d}/-LeftY")),
             ("LRight", format!("{d}/+LeftX")),
             ("LDown", format!("{d}/+LeftY")),

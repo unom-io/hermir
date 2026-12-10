@@ -579,7 +579,7 @@ mod tests {
         let root = tmp.path().join("PCSX2");
         let ini = root.join("inis/PCSX2.ini");
         std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
-        let before = "[UI]\nSettingsVersion = 1\n\n[Pad1]\nType = DualShock2\nCross = Keyboard/X\n";
+        let before = "[UI]\nSettingsVersion = 1\n\n[Pad1]\nType = DualShock2\nCross = Keyboard/X\nAnalog = Keyboard/A\n";
         std::fs::write(&ini, before).unwrap();
         let snaps = tmp.path().join("snaps");
         let p = run(&c, "pcsx2", Os::Linux, &root, &players(one()), &snaps);
@@ -587,6 +587,9 @@ mod tests {
         let text = read(&ini);
         assert!(text.starts_with("[UI]\nSettingsVersion = 1\n"));
         assert!(text.contains("Cross = SDL-0/FaceSouth\n"));
+        // Guide stays free for the player's pause-menu hotkey.
+        assert!(text.contains("Analog = Keyboard/A\n"), "{text}");
+        assert!(!text.contains("Guide"), "{text}");
         assert!(text.contains("L2 = SDL-0/+LeftTrigger\n"));
         assert!(text.contains("[InputSources]\nSDL = true\n"));
 
