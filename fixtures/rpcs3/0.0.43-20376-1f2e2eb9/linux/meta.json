@@ -5,10 +5,10 @@
   "kind": "flatpak",
   "source": {
     "flatpak": "net.rpcs3.RPCS3",
-    "commit": "f8bdf059d518d28351e800d74b74198441fa7ffd56c099ecbf5de90875000036"
+    "commit": "27c5803ec3c8f04b0a403a39fe2fb9337e438cac10bf70474c8c511df52f07f5"
   },
   "captured": {
-    "on": "2026-12-07",
+    "on": "2026-12-14",
     "by": "xtask capture"
   },
   "files": {
