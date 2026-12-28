@@ -1,0 +1,37 @@
+{
+  "emulator": "ppsspp",
+  "version": "2.0.2",
+  "os": "linux",
+  "kind": "flatpak",
+  "source": {
+    "flatpak": "org.ppsspp.PPSSPP",
+    "commit": "68554e2a3ed5d3024cff7a44366787027af6c550d27cccf814a42ebb9e1cc96c"
+  },
+  "captured": {
+    "on": "2026-12-28",
+    "by": "xtask capture"
+  },
+  "files": {
+    "main": "PSP/SYSTEM/ppsspp.ini"
+  },
+  "oracle": {
+    "main": "ini"
+  },
+  "masks": [
+    {
+      "file": "main",
+      "section": "General",
+      "key": "CurrentDirectory"
+    },
+    {
+      "file": "main",
+      "section": "SystemParam",
+      "key": "MacAddress"
+    }
+  ],
+  "full_writer": false,
+  "created": [
+    "config/ppsspp/PSP/SYSTEM/controls.ini",
+    "config/ppsspp/PSP/SYSTEM/ppsspp.ini"
+  ]
+}

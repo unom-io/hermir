@@ -1,0 +1,26 @@
+{
+  "emulator": "mgba",
+  "version": "0.11.0",
+  "os": "linux",
+  "kind": "flatpak",
+  "source": {
+    "flatpak": "io.mgba.mGBA",
+    "commit": "f5afd450d7284640b2425d876b7e9c188cd5d87ea3f2e0df7b0bf4e3d6f00923"
+  },
+  "captured": {
+    "on": "2026-12-28",
+    "by": "xtask capture"
+  },
+  "files": {
+    "main": "config.ini"
+  },
+  "oracle": {
+    "main": "ini"
+  },
+  "full_writer": false,
+  "created": [
+    "config/mgba/config.ini",
+    "config/mgba/library.sqlite3",
+    "config/mgba/nointro.sqlite3"
+  ]
+}
