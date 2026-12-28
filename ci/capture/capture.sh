@@ -59,7 +59,8 @@ chmod 700 "$rt"
 HOME=$home XDG_RUNTIME_DIR=$rt APP=$app SETTLE=$settle WAIT_FOR=${WAIT_FOR:-} \
     CLOSE_AFTER=${CLOSE_AFTER:-} CLOSE="$here/close-windows.py" \
     dbus-run-session -- xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
-        timeout -s TERM "$SETTLE" flatpak run --user "$APP" "$@" &
+        # No sound server here, and SDL 3 does not start without an audio device.
+        timeout -s TERM "$SETTLE" flatpak run --user --env=SDL_AUDIO_DRIVER=dummy "$APP" "$@" &
         pid=$!
         elapsed=0
         while kill -0 "$pid" 2>/dev/null; do

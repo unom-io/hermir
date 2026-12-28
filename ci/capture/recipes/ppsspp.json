@@ -1,0 +1,8 @@
+{
+  "notes": "PPSSPP writes ppsspp.ini only when it quits. The file holds the capture's temporary home and a MAC address made up at each first start.",
+  "close_after": 10,
+  "masks": [
+    { "file": "main", "section": "General", "key": "CurrentDirectory" },
+    { "file": "main", "section": "SystemParam", "key": "MacAddress" }
+  ]
+}

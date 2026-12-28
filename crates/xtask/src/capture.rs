@@ -461,7 +461,8 @@ pub(crate) fn mask<'a>(bytes: &[u8], masks: impl Iterator<Item = &'a Mask>) -> V
     let mut section = String::new();
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
-        let t = line.trim();
+        // A byte-order mark sits in front of the first section's bracket.
+        let t = line.trim_start_matches('\u{feff}').trim();
         if let Some(inner) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
             section = inner.trim().to_string();
         } else if let Some((k, v)) = line.split_once('=')
@@ -556,4 +557,23 @@ pub(crate) fn add_standard(sessions: &Path) -> Result<(), String> {
         std::fs::write(path, json).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mask_finds_the_first_section_behind_a_byte_order_mark() {
+        let m = Mask {
+            file: "main".into(),
+            section: "General".into(),
+            key: "CurrentDirectory".into(),
+        };
+        let ini = "\u{feff}[General]\nCurrentDirectory = /tmp/a\n[Other]\nCurrentDirectory = b\n";
+        assert_eq!(
+            String::from_utf8(mask(ini.as_bytes(), [&m].into_iter())).unwrap(),
+            "\u{feff}[General]\nCurrentDirectory = masked\n[Other]\nCurrentDirectory = b\n"
+        );
+    }
 }
