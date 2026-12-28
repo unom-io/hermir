@@ -43,6 +43,7 @@ def main():
                                   ctypes.POINTER(ctypes.c_int)]
     x.XSendEvent.argtypes = [ctypes.c_void_p, Window, ctypes.c_int, ctypes.c_long,
                              ctypes.POINTER(XEvent)]
+    x.XFlush.argtypes = [ctypes.c_void_p]
 
     d = x.XOpenDisplay(None)
     if not d:
