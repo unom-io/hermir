@@ -126,16 +126,19 @@ pub fn remove(runner: &dyn Runner, id: &str, at: FlatpakInstallation, purge: boo
     Ok(())
 }
 
-/// The `Version:` line of `flatpak info` in `at`, when the app answers.
+/// The version of `id` in `at`, when it is installed there and has one. Read from
+/// `flatpak list`, whose columns have no labels: `flatpak info` translates its own.
 pub fn version(runner: &dyn Runner, id: &str, at: FlatpakInstallation) -> Option<String> {
-    let out = runner.run("flatpak", &["info", flag(at), id]).ok()?;
+    let columns = "--columns=application,version";
+    let out = runner
+        .run("flatpak", &["list", flag(at), "--app", columns])
+        .ok()?;
     if !out.ok {
         return None;
     }
-    out.stdout
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("Version:"))
-        .map(|v| v.trim().to_string())
+    let mut rows = out.stdout.lines().filter_map(|l| l.split_once('\t'));
+    rows.find(|(app, _)| app.trim() == id)
+        .map(|(_, v)| v.trim().to_string())
         .filter(|v| !v.is_empty())
 }
 
@@ -157,7 +160,7 @@ pub(crate) mod fake {
     #[derive(Default)]
     pub struct FakeRunner {
         pub calls: Mutex<Vec<Vec<String>>>,
-        pub info_version: Option<String>,
+        pub version: Option<String>,
         pub location: Option<String>,
         pub fail_install: bool,
         pub fail_uninstall: bool,
@@ -186,11 +189,9 @@ pub(crate) mod fake {
             }
             let stdout = if args.get(1) == Some(&"--show-location") {
                 self.location.clone().unwrap_or_default()
-            } else if args.first() == Some(&"info") {
-                self.info_version
-                    .as_ref()
-                    .map(|v| format!("Name: X\nVersion: {v}\n"))
-                    .unwrap_or_default()
+            } else if args.first() == Some(&"list") {
+                let v = self.version.as_deref().unwrap_or_default();
+                format!("org.other.App\t9\nnet.pcsx2.PCSX2\t{v}\n")
             } else {
                 String::new()
             };
@@ -249,7 +250,7 @@ mod tests {
         let verbs: Vec<_> = calls.iter().map(|c| c[1].as_str()).collect();
         assert_eq!(
             verbs,
-            ["remote-add", "install", "update", "info", "uninstall"]
+            ["remote-add", "install", "update", "list", "uninstall"]
         );
         for c in calls.iter() {
             assert_eq!(c[2], "--system", "{c:?}");
@@ -314,12 +315,14 @@ mod tests {
     }
 
     #[test]
-    fn version_parses_info() {
+    fn version_is_the_rows_own() {
         let r = FakeRunner {
-            info_version: Some("2.8.2".into()),
+            version: Some("2.8.2".into()),
             ..Default::default()
         };
-        assert_eq!(version(&r, "x", USER).as_deref(), Some("2.8.2"));
-        assert_eq!(version(&FakeRunner::default(), "x", USER), None);
+        let app = "net.pcsx2.PCSX2";
+        assert_eq!(version(&r, app, USER).as_deref(), Some("2.8.2"));
+        assert_eq!(version(&r, "net.pcsx2", USER), None);
+        assert_eq!(version(&FakeRunner::default(), app, USER), None);
     }
 }

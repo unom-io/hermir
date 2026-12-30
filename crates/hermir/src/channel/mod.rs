@@ -800,7 +800,7 @@ mod tests {
         let c = Catalog::embedded().unwrap();
         let entry = c.get("pcsx2").unwrap();
         let runner = FakeRunner {
-            info_version: Some("2.8.2".into()),
+            version: Some("2.8.2".into()),
             ..Default::default()
         };
         let row = install(

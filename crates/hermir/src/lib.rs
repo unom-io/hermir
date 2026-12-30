@@ -1398,7 +1398,7 @@ mod tests {
     fn a_flatpak_is_updated_and_removed_where_it_was_installed() {
         let tmp = tempfile::tempdir().unwrap();
         let runner = std::sync::Arc::new(FakeRunner {
-            info_version: Some("2.8.2".into()),
+            version: Some("2.8.2".into()),
             ..Default::default()
         });
         let open = |at: FlatpakInstallation| {
@@ -1437,9 +1437,9 @@ mod tests {
             [
                 ("remote-add", "--system"),
                 ("install", "--system"),
-                ("info", "--system"),
+                ("list", "--system"),
                 ("update", "--system"),
-                ("info", "--system"),
+                ("list", "--system"),
                 ("uninstall", "--system"),
             ]
         );
