@@ -288,12 +288,23 @@ impl Hermir {
             .collect()
     }
 
-    /// Managed rows as `Install`s plus detected copies, managed first, one row per exe.
+    /// Whether a managed row's program is still there: the user may have deleted it, or
+    /// uninstalled the Flatpak elsewhere.
+    fn present(&self, r: &Installed) -> bool {
+        match &r.exe {
+            Exe::Path(p) => self.env.exists(p),
+            Exe::FlatpakRun(id) => detect::flatpak_present(id, self.env.as_ref()),
+        }
+    }
+
+    /// Managed rows as `Install`s plus detected copies, managed first, one row per exe. A row
+    /// whose program is gone is no copy.
     pub fn installs(&self) -> Result<Vec<Install>> {
         let mut out: Vec<Install> = self
             .store
             .installed()?
             .into_iter()
+            .filter(|r| self.present(r))
             .map(|r| self.managed_install(&r))
             .collect();
         let env = self.env.as_ref();
@@ -353,7 +364,8 @@ impl Hermir {
             if only.is_some_and(|id| id != e.id) {
                 continue;
             }
-            let row = managed.iter().find(|r| r.emulator == e.id).cloned();
+            let row = managed.iter().find(|r| r.emulator == e.id);
+            let row = row.filter(|r| self.present(r)).cloned();
             let (update, update_error) = match (&row, check_updates) {
                 (Some(r), true) if r.channel != "flatpak" => {
                     match channel::resolve(e, self.os, self.http.as_ref()) {
@@ -397,9 +409,8 @@ impl Hermir {
             });
         }
         let ra = self
-            .installs()?
-            .into_iter()
-            .find(|i| i.emulator == "retroarch")
+            .emulator("retroarch")?
+            .best()?
             .ok_or_else(|| Error::NotInstalled("retroarch".into()))?;
         let cores = ra
             .config_root
@@ -451,9 +462,15 @@ impl EmulatorHandle<'_> {
         channel::resolve(self.entry, self.h.os, self.h.http.as_ref())
     }
 
-    /// The copy hermir installed, if any.
+    /// The row of the copy hermir installed, if any. Its program may be gone:
+    /// [`Self::managed_here`].
     pub fn managed(&self) -> Result<Option<Installed>> {
         self.h.store.installed_one(&self.entry.id)
+    }
+
+    /// [`Self::managed`], when its program is still there.
+    pub fn managed_here(&self) -> Result<Option<Installed>> {
+        Ok(self.managed()?.filter(|r| self.h.present(r)))
     }
 
     /// Installs, or reinstalls, from the channel for this OS, as `Options` says.
@@ -890,17 +907,7 @@ impl EmulatorHandle<'_> {
 
     /// The best copy on this machine: managed, else the first detected.
     pub fn best(&self) -> Result<Option<Install>> {
-        let env = self.h.env.as_ref();
-        let copies: Vec<Install> = self.copies()?;
-        // A managed row whose program is gone (deleted by hand) is not a copy to act on.
-        Ok(copies
-            .iter()
-            .find(|i| match &i.exe {
-                Exe::Path(p) => env.exists(p),
-                Exe::FlatpakRun(_) => true,
-            })
-            .or(copies.first())
-            .cloned())
+        Ok(self.copies()?.into_iter().next())
     }
 }
 
@@ -1258,10 +1265,12 @@ mod tests {
     fn a_managed_copy_keeps_its_os_layout_and_one_whose_program_is_gone_is_not_the_best() {
         let tmp = tempfile::tempdir().unwrap();
         let prefix = tmp.path().join("prefix");
+        let exe = prefix.join("xemu/app/xemu.exe");
         let env = crate::detect::fake::FakeEnv::new(Os::Windows, "C:\\Users\\u")
             .var("APPDATA", "C:\\Users\\u\\AppData\\Roaming")
             .var("ProgramFiles", "C:\\Program Files")
-            .file("C:\\Program Files\\xemu\\xemu.exe");
+            .file("C:\\Program Files\\xemu\\xemu.exe")
+            .file(&exe.to_string_lossy());
         let h = Hermir::open(Options {
             prefix: Some(prefix.clone()),
             os: Some(Os::Windows),
@@ -1273,9 +1282,7 @@ mod tests {
         .unwrap();
         {
             let _lock = h.store().lock().unwrap();
-            h.store()
-                .record(archive_row("xemu", prefix.join("xemu/app/xemu.exe"), false))
-                .unwrap();
+            h.store().record(archive_row("xemu", exe, false)).unwrap();
         }
         let e = h.emulator("xemu").unwrap();
         let copies = e.copies().unwrap();
@@ -1288,7 +1295,16 @@ mod tests {
                 "C:\\Users\\u\\AppData\\Roaming\\xemu\\xemu"
             ))
         );
-        // The managed exe was deleted by hand; the installed copy is the one to act on.
+        assert_eq!(e.best().unwrap().unwrap().kind, InstallKind::Managed);
+        // The managed exe is deleted by hand: the installed copy is the only one left.
+        {
+            let _lock = h.store().lock().unwrap();
+            let gone = prefix.join("xemu/app/gone.exe");
+            h.store().record(archive_row("xemu", gone, false)).unwrap();
+        }
+        assert_eq!(e.copies().unwrap().len(), 1);
+        assert!(e.managed().unwrap().is_some() && e.managed_here().unwrap().is_none());
+        assert!(h.status(Some("xemu"), false).unwrap()[0].managed.is_none());
         let best = e.best().unwrap().unwrap();
         assert_eq!(best.kind, InstallKind::Native);
         // And an install of another emulator is not this one's to patch.
@@ -1332,7 +1348,13 @@ mod tests {
     fn a_shared_copy_reads_each_accounts_folder_and_rpcs3_its_own() {
         let tmp = tempfile::tempdir().unwrap();
         let env = crate::detect::fake::FakeEnv::new(Os::Windows, "C:\\Users\\u")
-            .var("USERPROFILE", "C:\\Users\\u");
+            .var("USERPROFILE", "C:\\Users\\u")
+            .file(
+                &tmp.path()
+                    .join("duckstation/app/duckstation.exe")
+                    .to_string_lossy(),
+            )
+            .file(&tmp.path().join("rpcs3/app/rpcs3.exe").to_string_lossy());
         let h = Hermir::open(Options {
             prefix: Some(tmp.path().to_path_buf()),
             os: Some(Os::Windows),
@@ -1370,6 +1392,9 @@ mod tests {
             ..Options::default()
         })
         .unwrap();
+        let app = h.store().app_dir("duckstation");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("duckstation.exe"), "").unwrap();
         assert_eq!(
             managed_root(&h, "duckstation", true),
             Some(PathBuf::from(format!(

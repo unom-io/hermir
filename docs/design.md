@@ -259,7 +259,8 @@ deletes unmodified files the new release dropped, and touches nothing else; a **
 the unmodified shipped files away and leaves the data, unless purged. `installed.json` records
 id, version, release id, channel, the sha256 that arrived and what it was verified against
 (`published`, `pinned`, `flatpak`, or nothing, which `--require-verified` refuses). The whole store
-is idempotent and resumable, never follows a link out of itself, and holds the prefix lock.
+is idempotent and resumable, never follows a link out of itself, and writes under the prefix lock.
+A row whose program is gone, deleted by hand or uninstalled elsewhere, is no copy.
 
 **Policy lives here.** No Switch emulator has a channel. Every source is the emulator's own
 release channel. A catalog entry is a reviewed PR, and a weekly CI job dry-resolves every entry so
