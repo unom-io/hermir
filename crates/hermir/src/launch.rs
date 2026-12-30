@@ -610,7 +610,7 @@ mod tests {
         };
         let spec = launch(e, Os::Linux, &copy, &missing, None).unwrap();
         assert_eq!(spec.missing_core.as_deref(), Some("mesen"));
-        assert!(spec.args[1].ends_with("cores/mesen_libretro.so"));
+        assert!(std::path::Path::new(&spec.args[1]).ends_with("cores/mesen_libretro.so"));
         let no_platform = game("/roms/snes/Game.sfc", None);
         assert!(launch(e, Os::Linux, &copy, &no_platform, None).is_err());
     }
