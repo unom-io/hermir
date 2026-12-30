@@ -15,6 +15,11 @@ fixtures/<emulator>/<version>/<os>/
                               in its UI (`cargo xtask capture --interactive`)
 ```
 
+`fixtures/retroarch/skeleton.cfg` is what RetroArch's Flatpak ships at `/app/etc/retroarch.cfg`
+and a new config file starts from: `retroarch.cfg` of
+[flathub/org.libretro.RetroArch](https://github.com/flathub/org.libretro.RetroArch) at
+`eec4bcca8c`, with `/app` for `@prefix@` as its build writes it. `tests/skeleton.rs` uses it.
+
 ## The checks
 
 `cargo test -p hermir-golden` runs one test per fixture and session (`pcsx2/2.8.2/linux/video-all`):

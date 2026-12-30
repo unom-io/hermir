@@ -184,6 +184,9 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
   still what Cemu reads for a missing key. Cemu writes those back at exit, so a copy that started
   from an empty file holds them.
 
+- A RetroArch config file that hermir makes starts from the one its Flatpak ships, as RetroArch's
+  own does (`config.files.<name>.skeleton`). Without it RetroArch found none of its pad profiles,
+  menu assets, core info, shaders and overlays: pads showed as not configured.
 - RPCS3 on Windows keeps `config.yml`, `GuiConfigs/` and `input_configs/` under `config/`;
   the first-run answer and the bindings go there now.
 - Dolphin's settings and pad files on Windows are under `Config/`, not the user directory

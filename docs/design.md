@@ -351,7 +351,10 @@ bytes, or the fact that it did not exist, under `<prefix>/.snapshots/<id>/`), th
 file are applied to its text in order, and the result lands atomically (a unique temp file,
 fsync, rename; links followed, permissions kept). The first snapshot of a file is the one that
 stays, so a second apply writes over hermir's own text, not the player's, and one `revert`
-undoes the whole session and forgets the snapshot. A file the emulator rewrote after hermir
+undoes the whole session and forgets the snapshot. A file that is not there yet starts from what
+the emulator's Flatpak ships for that (the catalog's `skeleton`: RetroArch's
+`/app/etc/retroarch.cfg`, read from the deployment `flatpak info --show-location` names), or
+empty; a revert removes it again. A file the emulator rewrote after hermir
 wrote it is a **conflict**: `revert` leaves it and says so, unless forced. The next apply
 takes the file it left as the player's and snapshots it again. A crash mid-apply
 leaves a snapshot that `hermir config revert` finishes. With `Options::state_dir` the snapshots,

@@ -599,6 +599,7 @@ impl EmulatorHandle<'_> {
             None,
             patch,
             &self.h.snapshots(),
+            self.h.runner.as_ref(),
         ))
     }
 
@@ -1023,6 +1024,7 @@ impl Profile<'_> {
             Some(&self.dir),
             patch,
             &self.h.snapshots(),
+            self.h.runner.as_ref(),
         ))
     }
 

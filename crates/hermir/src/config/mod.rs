@@ -14,9 +14,10 @@ pub mod yaml;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::channel::flatpak::{self, Runner};
 use crate::model::{
-    Applied, ConfigFile, Entry, Guard, Install, KNOBS, KeyValue, Knob, KnobChange, KnobValue, Os,
-    Patch, PlayersSupport, PrepareStep, StepOutcome, Support,
+    Applied, ConfigFile, Entry, Exe, Guard, Install, KNOBS, KeyValue, Knob, KnobChange, KnobValue,
+    Os, Patch, PlayersSupport, PrepareStep, StepOutcome, Support,
 };
 pub(crate) use knobs::neutral_values;
 pub(crate) use txn::{Edit, write_atomic};
@@ -108,6 +109,23 @@ pub fn settings_dir(root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
+/// What `install`'s Flatpak ships for a new `file` to start from ([`ConfigFile::skeleton`]), and
+/// the host folder that is `/app` in its sandbox. `None` where it ships none, for a copy that is
+/// no Flatpak, and when it cannot be read.
+fn skeleton(
+    file: &ConfigFile,
+    install: &Install,
+    runner: &dyn Runner,
+) -> Option<(String, PathBuf)> {
+    let rel = file.skeleton.as_ref()?;
+    let Exe::FlatpakRun(id) = &install.exe else {
+        return None;
+    };
+    let app = flatpak::files(runner, id)?;
+    let text = std::fs::read_to_string(app.join(rel)).ok()?;
+    Some((text, app))
+}
+
 /// Writes `patch` into `install`'s files, every file snapshotted under `snapshots/<id>/` before
 /// its first edit (see [`revert`]). One `KnobChange` per knob asked for, one step per file.
 /// Writes `patch` into this copy, or into its profile at `profile` (a folder) where the
@@ -119,6 +137,7 @@ pub fn apply(
     profile: Option<&Path>,
     patch: &Patch,
     snapshots: &Path,
+    runner: &dyn Runner,
 ) -> Applied {
     let Some(root) = install.config_root.as_deref() else {
         return Applied {
@@ -166,10 +185,20 @@ pub fn apply(
             ),
         });
     }
-    let edits: Vec<Edit> = planned
+    let mut edits: Vec<Edit> = planned
         .iter()
         .flat_map(|(_, e)| e.iter().cloned())
         .collect();
+    // An emulator that finds a file never reads what its package ships for a new one.
+    for name in cx.files.keys() {
+        if let Ok((file, f)) = cx.file(name)
+            && edits.iter().any(|e| e.file() == file)
+            && !file.exists()
+            && let Some((content, _)) = skeleton(f, install, runner)
+        {
+            edits.insert(0, Edit::Start { file, content });
+        }
+    }
     let steps = if edits.is_empty() {
         Vec::new()
     } else {
@@ -430,7 +459,8 @@ pub fn support(entry: &Entry) -> Vec<KnobChange> {
 mod tests {
     use super::*;
     use crate::catalog::Catalog;
-    use crate::model::{Aspect, Exe, InstallKind, Native, PadRef, Player, Region, Video};
+    use crate::channel::flatpak::fake::FakeRunner;
+    use crate::model::{Aspect, InstallKind, Native, PadRef, Player, Region, Video};
 
     fn install(id: &str, root: &Path) -> Install {
         Install {
@@ -491,6 +521,7 @@ mod tests {
             None,
             patch,
             snaps,
+            &FakeRunner::default(),
         )
     }
 
@@ -1764,6 +1795,7 @@ mod tests {
             None,
             &everything(),
             &snaps,
+            &FakeRunner::default(),
         );
         assert!(a.failed() && a.knobs.is_empty());
     }

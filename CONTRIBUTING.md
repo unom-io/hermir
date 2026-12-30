@@ -100,6 +100,8 @@ catalog change too:
   `~/.local/share/<x>`). Formats: `ini` (also flat TOML and RetroArch's cfg), `qt` (Qt's ini,
   which needs a `key\default=false` companion), `yaml` (two levels), `bml`, `xml` (with the
   document element as `root`), `json` (a key of the root, or of one object under it).
+  `skeleton` names the file under `/app` that the Flatpak ships for a new one to start from
+  (RetroArch): the emulator ignores it once a file is there, so hermir starts from it too.
 - **Knobs** are `video.fullscreen`, `video.scale`, `video.vsync`, `video.aspect`, `region`,
   `audio.device` and `audio.latency_ms`. The audio knobs take a `text` template (`{value}` is
   the device's name or the milliseconds; `"\"{value}\""` where the format quotes), `values`
