@@ -251,7 +251,7 @@ pub fn detect_entry(entry: &Entry, env: &dyn Env) -> Vec<Install> {
 /// Whether the app is in the user installation (`$FLATPAK_USER_DIR`, by default
 /// `~/.local/share/flatpak`) or the system one (`$FLATPAK_SYSTEM_DIR`, by default
 /// `/var/lib/flatpak`).
-fn flatpak_present(id: &str, env: &dyn Env) -> bool {
+pub(crate) fn flatpak_present(id: &str, env: &dyn Env) -> bool {
     let user = env
         .var("FLATPAK_USER_DIR")
         .filter(|v| !v.is_empty())

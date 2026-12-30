@@ -75,8 +75,9 @@ fn unverified_why(resolved: &Resolved) -> String {
 }
 
 /// Installs (or reinstalls) `entry` into `store`, a Flatpak into `installation`. The caller holds
-/// the store lock. With `require_verified`, an archive there is nothing to check against is
-/// refused before it is downloaded. `shared` leaves a Windows archive's portable marker out.
+/// `entry`'s work lock; the prefix lock is taken here, after the download. With
+/// `require_verified`, an archive there is nothing to check against is refused before it is
+/// downloaded. `shared` leaves a Windows archive's portable marker out.
 #[allow(clippy::too_many_arguments)]
 pub fn install(
     entry: &Entry,
@@ -133,6 +134,7 @@ pub fn install(
             )?
         }
     };
+    let _lock = store.lock()?;
     store.record(row.clone())?;
     Ok(row)
 }
@@ -253,6 +255,7 @@ fn install_archive(
         let p = fresh.join(file);
         std::fs::write(&p, b"").map_err(|e| Error::io("write", &p, e))?;
     }
+    let _lock = store.lock()?;
     let placed = store.place(&entry.id, &fresh)?;
     let app = store.app_dir(&entry.id);
     // A marker the user kept, or a marker folder from an earlier install, keeps it portable.
@@ -289,7 +292,7 @@ fn install_archive(
 }
 
 /// Removes a managed install, a Flatpak from the installation its row names; with `purge`, its
-/// data too (for a Flatpak, `~/.var/app/<id>`).
+/// data too (for a Flatpak, `~/.var/app/<id>`). The caller holds `entry`'s work lock.
 pub fn remove(
     entry: &Entry,
     row: &Installed,
@@ -299,7 +302,9 @@ pub fn remove(
 ) -> Result<()> {
     if let Exe::FlatpakRun(id) = &row.exe {
         flatpak::remove(runner, id, row.installation.unwrap_or_default(), purge)?;
-    } else {
+    }
+    let _lock = store.lock()?;
+    if let Exe::Path(_) = &row.exe {
         store.remove_files(&entry.id, purge)?;
     }
     store.forget(&entry.id)
@@ -800,7 +805,7 @@ mod tests {
         let c = Catalog::embedded().unwrap();
         let entry = c.get("pcsx2").unwrap();
         let runner = FakeRunner {
-            info_version: Some("2.8.2".into()),
+            version: Some("2.8.2".into()),
             ..Default::default()
         };
         let row = install(

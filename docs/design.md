@@ -110,7 +110,7 @@ pub struct KnobChange { knob, support: Support /* Applied | Partial | Unsupporte
 pub struct KnobValue { knob, value /* neutral */, literal /* as written */, file, note }   // `get`
 
 pub struct LaunchRequest { file, platform, fullscreen, core, profile, patch: Option<Patch> }
-pub struct LaunchSpec { exe: Exe, args: Vec<String>, env: BTreeMap<String, String>, cwd, sandbox: Vec<String> }
+pub struct LaunchSpec { exe: Exe, args: Vec<String>, env: BTreeMap<String, String>, cwd, sandbox: Vec<String>, missing_core: Option<String> }
 
 pub struct Saves { platform, locations: Vec<SaveLocation>, unknown: Option<String> }
 pub struct SaveLocation { kind: SaveKind /* Save | Memcard | State */, path, beside_game, pattern,
@@ -150,8 +150,10 @@ e.firmware_status(&copy, "ps2")?;  e.adopt(&exe, true)?;  e.cores(&copy);
 h.registry();  h.catalog().find_platform("gamecube");
 ```
 
-`Hermir` is `Send + Sync`; a handle is cheap. Every write holds the prefix lock (`Error::Locked`,
-exit 8, when another hermir has it).
+`Hermir` is `Send + Sync`; a handle is cheap. An install, an update, a removal and a core download
+hold that emulator's or core's work lock from start to end; a second one fails at once
+(`Error::Locked`, exit 8). Every write into the prefix holds the prefix lock, which no download
+holds, and waits up to 30 s for it.
 
 ### 2.4 The CLI
 
@@ -259,7 +261,8 @@ deletes unmodified files the new release dropped, and touches nothing else; a **
 the unmodified shipped files away and leaves the data, unless purged. `installed.json` records
 id, version, release id, channel, the sha256 that arrived and what it was verified against
 (`published`, `pinned`, `flatpak`, or nothing, which `--require-verified` refuses). The whole store
-is idempotent and resumable, never follows a link out of itself, and holds the prefix lock.
+is idempotent and resumable, never follows a link out of itself, and writes under the prefix lock.
+A row whose program is gone, deleted by hand or uninstalled elsewhere, is no copy.
 
 **Policy lives here.** No Switch emulator has a channel. Every source is the emulator's own
 release channel. A catalog entry is a reviewed PR, and a weekly CI job dry-resolves every entry so
@@ -395,6 +398,7 @@ for both OSes; `RealEnv::with_home` moves the home and every per-user variable w
 `launch` renders the catalog template with the request — each argument a literal or one
 placeholder: `{file}`, `{fullscreen:<arg>}`, `{platform}`, `{core}` (RetroArch's libretro core for
 the platform, by `launch.cores`) — puts the profile's flag first, and returns the `LaunchSpec`.
+A core that isn't there yet is named in `missing_core`: the consumer installs it before it starts.
 Without a game only the `{fullscreen:…}` arguments stay, so the emulator opens on its own. For a
 Flatpak, `exe` is `FlatpakRun("net.pcsx2.PCSX2")` and `sandbox` carries the `flatpak run`
 arguments the run needs (`--filesystem=<the game's folder>`, `--env=PULSE_SINK=…`, and

@@ -23,7 +23,13 @@ fn spec(h: &Hermir, a: &LaunchArgs) -> Result<LaunchSpec> {
             ..Default::default()
         }),
     };
-    e.launch(&copy, &req)
+    let spec = e.launch(&copy, &req)?;
+    match &spec.missing_core {
+        Some(core) => Err(Error::Invalid(format!(
+            "core {core} is not installed (`hermir core install {core}`)"
+        ))),
+        None => Ok(spec),
+    }
 }
 
 /// The command a shell would read the same way: what a person copies, never what runs.
@@ -104,6 +110,7 @@ mod tests {
             env: [("PULSE_SINK".to_string(), "hdmi out".to_string())].into(),
             cwd: None,
             sandbox: vec!["--filesystem=/roms/ps2".into()],
+            missing_core: None,
         };
         assert_eq!(
             shell_line(&spec),

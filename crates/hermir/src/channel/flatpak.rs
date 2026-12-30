@@ -110,30 +110,35 @@ pub fn update(runner: &dyn Runner, id: &str, at: FlatpakInstallation) -> Result<
     Ok(())
 }
 
-/// `flatpak uninstall` from `at`; with `purge`, the app's data in `~/.var/app/<id>` too.
+/// `flatpak uninstall` from `at`; with `purge`, the app's data in `~/.var/app/<id>` too. An app
+/// that is already gone, say through a software centre, counts as removed.
 pub fn remove(runner: &dyn Runner, id: &str, at: FlatpakInstallation, purge: bool) -> Result<()> {
     let mut args = vec!["uninstall", flag(at), "-y", "--noninteractive"];
     if purge {
         args.push("--delete-data");
     }
     args.push(id);
-    check(
-        &format!("flatpak uninstall {id}"),
-        runner.run("flatpak", &args)?,
-    )?;
+    let out = runner.run("flatpak", &args)?;
+    if !out.ok && !runner.run("flatpak", &["info", flag(at), id])?.ok {
+        return Ok(());
+    }
+    check(&format!("flatpak uninstall {id}"), out)?;
     Ok(())
 }
 
-/// The `Version:` line of `flatpak info` in `at`, when the app answers.
+/// The version of `id` in `at`, when it is installed there and has one. Read from
+/// `flatpak list`, whose columns have no labels: `flatpak info` translates its own.
 pub fn version(runner: &dyn Runner, id: &str, at: FlatpakInstallation) -> Option<String> {
-    let out = runner.run("flatpak", &["info", flag(at), id]).ok()?;
+    let columns = "--columns=application,version";
+    let out = runner
+        .run("flatpak", &["list", flag(at), "--app", columns])
+        .ok()?;
     if !out.ok {
         return None;
     }
-    out.stdout
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("Version:"))
-        .map(|v| v.trim().to_string())
+    let mut rows = out.stdout.lines().filter_map(|l| l.split_once('\t'));
+    rows.find(|(app, _)| app.trim() == id)
+        .map(|(_, v)| v.trim().to_string())
         .filter(|v| !v.is_empty())
 }
 
@@ -155,9 +160,12 @@ pub(crate) mod fake {
     #[derive(Default)]
     pub struct FakeRunner {
         pub calls: Mutex<Vec<Vec<String>>>,
-        pub info_version: Option<String>,
+        pub version: Option<String>,
         pub location: Option<String>,
         pub fail_install: bool,
+        pub fail_uninstall: bool,
+        /// No app is installed: `uninstall` and `info` fail.
+        pub gone: bool,
     }
 
     impl Runner for FakeRunner {
@@ -172,13 +180,18 @@ pub(crate) mod fake {
                     stderr: "error: No remote refs found".into(),
                 });
             }
+            if self.gone || self.fail_uninstall && args.first() == Some(&"uninstall") {
+                return Ok(Output {
+                    ok: false,
+                    stdout: String::new(),
+                    stderr: "error: No installed refs found".into(),
+                });
+            }
             let stdout = if args.get(1) == Some(&"--show-location") {
                 self.location.clone().unwrap_or_default()
-            } else if args.first() == Some(&"info") {
-                self.info_version
-                    .as_ref()
-                    .map(|v| format!("Name: X\nVersion: {v}\n"))
-                    .unwrap_or_default()
+            } else if args.first() == Some(&"list") {
+                let v = self.version.as_deref().unwrap_or_default();
+                format!("org.other.App\t9\nnet.pcsx2.PCSX2\t{v}\n")
             } else {
                 String::new()
             };
@@ -237,7 +250,7 @@ mod tests {
         let verbs: Vec<_> = calls.iter().map(|c| c[1].as_str()).collect();
         assert_eq!(
             verbs,
-            ["remote-add", "install", "update", "info", "uninstall"]
+            ["remote-add", "install", "update", "list", "uninstall"]
         );
         for c in calls.iter() {
             assert_eq!(c[2], "--system", "{c:?}");
@@ -277,6 +290,21 @@ mod tests {
     }
 
     #[test]
+    fn an_app_that_is_already_gone_counts_as_removed() {
+        let gone = FakeRunner {
+            gone: true,
+            ..Default::default()
+        };
+        remove(&gone, "org.ppsspp.PPSSPP", USER, true).unwrap();
+        let stays = FakeRunner {
+            fail_uninstall: true,
+            ..Default::default()
+        };
+        let e = remove(&stays, "org.ppsspp.PPSSPP", USER, true).unwrap_err();
+        assert!(e.to_string().contains("No installed refs"));
+    }
+
+    #[test]
     fn failure_surfaces_the_last_stderr_line() {
         let r = FakeRunner {
             fail_install: true,
@@ -287,12 +315,14 @@ mod tests {
     }
 
     #[test]
-    fn version_parses_info() {
+    fn version_is_the_rows_own() {
         let r = FakeRunner {
-            info_version: Some("2.8.2".into()),
+            version: Some("2.8.2".into()),
             ..Default::default()
         };
-        assert_eq!(version(&r, "x", USER).as_deref(), Some("2.8.2"));
-        assert_eq!(version(&FakeRunner::default(), "x", USER), None);
+        let app = "net.pcsx2.PCSX2";
+        assert_eq!(version(&r, app, USER).as_deref(), Some("2.8.2"));
+        assert_eq!(version(&r, "net.pcsx2", USER), None);
+        assert_eq!(version(&FakeRunner::default(), app, USER), None);
     }
 }
