@@ -419,7 +419,7 @@ impl Hermir {
                 why: "RetroArch's config root is unknown".into(),
             })?
             .join("cores");
-        let _lock = self.store.lock()?;
+        let _work = self.store.work_lock(&format!("core-{core}"))?;
         channel::libretro::install_core(
             self.http.as_ref(),
             self.os,
@@ -475,7 +475,7 @@ impl EmulatorHandle<'_> {
 
     /// Installs, or reinstalls, from the channel for this OS, as `Options` says.
     pub fn install(&self, progress: &dyn Progress) -> Result<Installed> {
-        let _lock = self.h.store.lock()?;
+        let _work = self.h.store.work_lock(&self.entry.id)?;
         self.install_locked(progress, self.h.shared_install)
     }
 
@@ -493,7 +493,7 @@ impl EmulatorHandle<'_> {
         )
     }
 
-    /// The managed row, or why there is none. Read it under the lock, so no other writer
+    /// The managed row, or why there is none. Read it under the work lock, so no other writer
     /// changes it meanwhile.
     fn managed_row(&self) -> Result<Installed> {
         self.managed()?.ok_or_else(|| Error::Place {
@@ -506,7 +506,7 @@ impl EmulatorHandle<'_> {
     /// `Ok(None)` when it did not. A Flatpak asks `flatpak update`, in the installation its row
     /// names.
     pub fn update(&self, progress: &dyn Progress) -> Result<Option<Installed>> {
-        let _lock = self.h.store.lock()?;
+        let _work = self.h.store.work_lock(&self.entry.id)?;
         let row = self.managed_row()?;
         if let Exe::FlatpakRun(id) = &row.exe {
             let at = row.installation.unwrap_or_default();
@@ -523,6 +523,7 @@ impl EmulatorHandle<'_> {
                 installed_at: store::now_rfc3339(),
                 ..row
             };
+            let _lock = self.h.store.lock()?;
             self.h.store.record(fresh.clone())?;
             return Ok(Some(fresh));
         }
@@ -536,7 +537,7 @@ impl EmulatorHandle<'_> {
     /// Removes the managed copy, a Flatpak from the installation its row names; with `purge`,
     /// its data too (a Flatpak's `~/.var/app/<id>`).
     pub fn remove(&self, purge: bool) -> Result<()> {
-        let _lock = self.h.store.lock()?;
+        let _work = self.h.store.work_lock(&self.entry.id)?;
         let row = self.managed_row()?;
         channel::remove(
             self.entry,
@@ -808,8 +809,8 @@ impl EmulatorHandle<'_> {
     }
 
     /// Installs a game's add-ons (`kind` `update` or `dlc`) the way this emulator takes them;
-    /// one step per add-on. An emulator with no way says why ([`Error::Invalid`]). Holds the
-    /// prefix lock.
+    /// one step per add-on. An emulator with no way says why ([`Error::Invalid`]). Holds this
+    /// emulator's work lock: an add-on takes minutes to copy, and every other launch goes on.
     pub fn install_content(
         &self,
         install: &Install,
@@ -818,7 +819,7 @@ impl EmulatorHandle<'_> {
         files: &[PathBuf],
     ) -> Result<Vec<ContentStep>> {
         self.mine(install)?;
-        let _lock = self.h.store.lock()?;
+        let _work = self.h.store.work_lock(&self.entry.id)?;
         content::install(
             self.entry,
             self.h.os,
@@ -1051,14 +1052,14 @@ mod tests {
         .unwrap()
     }
 
-    /// The row is read under the lock: while another writer holds the prefix, the answer is
+    /// The row is read under the work lock: while another writer has the emulator, the answer is
     /// "busy", never a stale "not installed".
     #[test]
-    fn update_and_remove_take_the_lock_first() {
+    fn update_and_remove_take_the_work_lock_first() {
         let dir = tempfile::tempdir().unwrap();
         let h = open(dir.path(), false);
         let e = h.emulator("duckstation").unwrap();
-        let held = h.store().lock().unwrap();
+        let held = h.store().work_lock("duckstation").unwrap();
         assert!(matches!(e.update(&Quiet), Err(Error::Locked(_))));
         assert!(matches!(e.remove(false), Err(Error::Locked(_))));
         drop(held);

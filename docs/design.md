@@ -150,8 +150,10 @@ e.firmware_status(&copy, "ps2")?;  e.adopt(&exe, true)?;  e.cores(&copy);
 h.registry();  h.catalog().find_platform("gamecube");
 ```
 
-`Hermir` is `Send + Sync`; a handle is cheap. Every write holds the prefix lock (`Error::Locked`,
-exit 8, when another hermir has it).
+`Hermir` is `Send + Sync`; a handle is cheap. An install, an update, a removal and a core download
+hold that emulator's or core's work lock from start to end; a second one fails at once
+(`Error::Locked`, exit 8). Every write into the prefix holds the prefix lock, which no download
+holds, and waits up to 30 s for it.
 
 ### 2.4 The CLI
 

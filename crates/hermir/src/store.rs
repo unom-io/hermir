@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -97,9 +98,20 @@ impl Store {
         Ok(tmp)
     }
 
-    /// Fails at once when another process holds the prefix; nothing here waits.
+    /// The prefix: held to place files and write rows, never through a download. Waits
+    /// [`LOCK_WAIT`] for another holder, then fails.
     pub fn lock(&self) -> Result<Lock> {
         lock_dir(&self.root)
+    }
+
+    /// `item`, an emulator's id or a core: held through its whole install, update or removal, so
+    /// two never share its download. Fails at once when another holds it; every other item
+    /// stays free, and so does the prefix.
+    pub(crate) fn work_lock(&self, item: &str) -> Result<Lock> {
+        lock_file(
+            &self.private_tmp()?.join(format!("{item}.lock")),
+            Duration::ZERO,
+        )
     }
 
     fn installed_path(&self) -> PathBuf {
@@ -348,21 +360,34 @@ impl Store {
     }
 }
 
-/// `<dir>/.lock`, held until the `Lock` drops; [`Error::Locked`] at once when another process
-/// holds it.
+/// Longer than placing a large release takes. A launch waits it out rather than start without
+/// its pads and firmware.
+const LOCK_WAIT: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 30 });
+
+/// `<dir>/.lock`, held until the `Lock` drops; [`Error::Locked`] when another holder keeps it
+/// for [`LOCK_WAIT`].
 pub(crate) fn lock_dir(dir: &Path) -> Result<Lock> {
     fs::create_dir_all(dir).map_err(|e| Error::io("create", dir, e))?;
-    let path = dir.join(".lock");
+    lock_file(&dir.join(".lock"), LOCK_WAIT)
+}
+
+fn lock_file(path: &Path, wait: Duration) -> Result<Lock> {
     let file = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(&path)
-        .map_err(|e| Error::io("open", &path, e))?;
-    match file.try_lock() {
-        Ok(()) => Ok(Lock { _file: file }),
-        Err(fs::TryLockError::WouldBlock) => Err(Error::Locked(dir.to_path_buf())),
-        Err(fs::TryLockError::Error(e)) => Err(Error::io("lock", &path, e)),
+        .open(path)
+        .map_err(|e| Error::io("open", path, e))?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Lock { _file: file }),
+            Err(fs::TryLockError::WouldBlock) if start.elapsed() < wait => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(fs::TryLockError::WouldBlock) => return Err(Error::Locked(path.to_path_buf())),
+            Err(fs::TryLockError::Error(e)) => return Err(Error::io("lock", path, e)),
+        }
     }
 }
 
@@ -712,6 +737,12 @@ mod tests {
         assert!(matches!(s.lock(), Err(Error::Locked(_))));
         drop(held);
         assert!(s.lock().is_ok());
+        // One emulator's work blocks neither the prefix nor another emulator's.
+        let work = s.work_lock("pcsx2").unwrap();
+        assert!(matches!(s.work_lock("pcsx2"), Err(Error::Locked(_))));
+        assert!(s.lock().is_ok() && s.work_lock("rpcs3").is_ok());
+        drop(work);
+        assert!(s.work_lock("pcsx2").is_ok());
     }
 
     #[test]
