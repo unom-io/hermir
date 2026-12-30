@@ -422,7 +422,10 @@ Two views of catalog knowledge, resolved against an `Install`:
   install leaves, not by the exit code); unpacked from an archive while none is installed (Eden's
   system firmware zip); or copied in and pointed at by a key of the emulator's settings (`keys`:
   xemu's MCPX boot ROM, flash BIOS and disk image, each told from the others by its name; a key
-  that already names a file is the player's and stays). Each step comes back applied, present or
+  that already names a file is the player's and stays). A settings file made without its
+  `skeleton` (§4.3) also gets the shipped folders back, key by key, where its own is under the
+  config root and holds no file, or only another key's (cores in RetroArch's core info folder).
+  Each step comes back applied, present or
   failed; a platform still without its firmware says so with the catalog's note.
 - `saves(install, platform)` → one `Saves` per platform: each `SaveLocation { kind: Save | Memcard |
   State, path, beside_game, pattern, per_game, from_setting, exists }`. The catalog's folders are

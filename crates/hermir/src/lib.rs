@@ -563,8 +563,10 @@ impl EmulatorHandle<'_> {
     /// answers, a welcome box), then puts `firmware` for `platform` in place: copied into the
     /// emulator's firmware folder, handed to its own installer (RPCS3's PUP), or unpacked from
     /// an archive (Eden's system update). `firmware` is what the consumer's source holds for
-    /// the platform, companions included. Idempotent; every step is in the result, and a
-    /// platform still without its firmware says so. Holds the prefix lock while it writes.
+    /// the platform, companions included. A settings file made without what the emulator's
+    /// Flatpak ships for it ([`ConfigFile::skeleton`]) gets the shipped folders back.
+    /// Idempotent; every step is in the result, and a platform still without its firmware says
+    /// so. Holds the prefix lock while it writes.
     pub fn prepare(
         &self,
         install: &Install,
@@ -572,14 +574,16 @@ impl EmulatorHandle<'_> {
         firmware: &[PathBuf],
     ) -> Result<Prepared> {
         let _lock = self.h.store.lock()?;
-        Ok(prepare::prepare(
+        let runner = self.h.runner.as_ref();
+        let mut done = prepare::prepare(self.entry, self.h.os, install, platform, firmware, runner);
+        done.steps.extend(config::restore_folders(
             self.entry,
             self.h.os,
             install,
-            platform,
-            firmware,
-            self.h.runner.as_ref(),
-        ))
+            self.h.env.as_ref(),
+            runner,
+        ));
+        Ok(done)
     }
 
     /// Writes `patch` into this copy: players into its bindings, video and region into its
