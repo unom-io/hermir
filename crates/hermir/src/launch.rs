@@ -59,6 +59,7 @@ pub(crate) fn launch(
         None => None,
     };
     let mut args = Vec::new();
+    let mut missing_core = None;
     // The profile's flag first: the emulator reads its settings from there.
     if let Some(dir) = profile {
         let p = entry
@@ -86,7 +87,11 @@ pub(crate) fn launch(
                     .clone()
                     .ok_or("the launch needs the game's platform")?,
             ),
-            Arg::Core => args.push(core(entry, os, install, req)?),
+            Arg::Core => {
+                let (name, path) = core(entry, os, install, req)?;
+                missing_core = (!path.is_file()).then_some(name);
+                args.push(path.to_string_lossy().into_owned());
+            }
         }
     }
     let mut sandbox = Vec::new();
@@ -152,12 +157,19 @@ pub(crate) fn launch(
         env,
         cwd,
         sandbox,
+        missing_core,
     })
 }
 
-/// RetroArch's core for the request: named, or the platform's default from the catalog, as
-/// the path RetroArch loads it from (`<config root>/cores/<core>_libretro.<so|dll|dylib>`).
-fn core(entry: &Entry, os: Os, install: &Install, req: &LaunchRequest) -> Result<String, String> {
+/// RetroArch's core for the request, named, or the platform's default from the catalog, and the
+/// path RetroArch loads it from (`<config root>/cores/<core>_libretro.<so|dll|dylib>`), whether
+/// or not it is there.
+fn core(
+    entry: &Entry,
+    os: Os,
+    install: &Install,
+    req: &LaunchRequest,
+) -> Result<(String, PathBuf), String> {
     let name = match (&req.core, &req.platform) {
         (Some(c), _) => c.clone(),
         (None, Some(p)) => entry
@@ -183,13 +195,8 @@ fn core(entry: &Entry, os: Os, install: &Install, req: &LaunchRequest) -> Result
         Os::Macos => "dylib",
         Os::Linux => "so",
     };
-    let path: PathBuf = root.join("cores").join(format!("{name}_libretro.{ext}"));
-    if !path.is_file() {
-        return Err(format!(
-            "core {name} is not installed (`hermir core install {name}`)"
-        ));
-    }
-    Ok(path.to_string_lossy().into_owned())
+    let path = root.join("cores").join(format!("{name}_libretro.{ext}"));
+    Ok((name, path))
 }
 
 /// What the catalog's launch data must hold: arguments the grammar reads, `{core}` only with
@@ -425,16 +432,15 @@ mod tests {
                 fullscreen: Some(true),
                 ..Default::default()
             };
-            match launch(e, Os::Linux, &copy, &req, None) {
-                Ok(spec) => assert!(
-                    spec.args.iter().any(|a| a == "/games/a game.iso"),
-                    "{}: {:?}",
-                    e.id,
-                    spec.args
-                ),
-                // RetroArch's core is not installed in a temp dir: said, not guessed.
-                Err(why) => assert!(why.contains("is not installed"), "{}: {why}", e.id),
-            }
+            let spec = launch(e, Os::Linux, &copy, &req, None).unwrap();
+            assert!(
+                spec.args.iter().any(|a| a == "/games/a game.iso"),
+                "{}: {:?}",
+                e.id,
+                spec.args
+            );
+            // The temp dir holds no core.
+            assert_eq!(spec.missing_core.is_some(), e.id == "retroarch", "{}", e.id);
             let alone = launch(e, Os::Linux, &copy, &LaunchRequest::default(), None).unwrap();
             assert!(alone.args.is_empty(), "{}: {:?}", e.id, alone.args);
         }
@@ -591,6 +597,7 @@ mod tests {
             spec.args,
             ["-L", core.to_str().unwrap(), "/roms/snes/Game.sfc"]
         );
+        assert_eq!(spec.missing_core, None);
         let named = LaunchRequest {
             core: Some("bsnes".into()),
             ..req.clone()
@@ -601,8 +608,9 @@ mod tests {
             core: Some("mesen".into()),
             ..req
         };
-        let err = launch(e, Os::Linux, &copy, &missing, None).unwrap_err();
-        assert!(err.contains("hermir core install mesen"), "{err}");
+        let spec = launch(e, Os::Linux, &copy, &missing, None).unwrap();
+        assert_eq!(spec.missing_core.as_deref(), Some("mesen"));
+        assert!(spec.args[1].ends_with("cores/mesen_libretro.so"));
         let no_platform = game("/roms/snes/Game.sfc", None);
         assert!(launch(e, Os::Linux, &copy, &no_platform, None).is_err());
     }

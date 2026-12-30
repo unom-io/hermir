@@ -81,7 +81,8 @@ The first release: P0–P3 of the [design](docs/design.md) — get, set, players
   emulator without a device setting gets the device through `PULSE_SINK` at launch.
 - `launch` and `run`: the catalog's argument template rendered for a game, a platform, a
   RetroArch core and fullscreen into a `LaunchSpec` the consumer runs its own way; a Flatpak
-  gets `--filesystem=` for the game's folder. Fullscreen travels on the command line where the
+  gets `--filesystem=` for the game's folder. `LaunchSpec::missing_core` names a core that isn't
+  installed yet; the CLI refuses such a launch. Fullscreen travels on the command line where the
   emulator has no setting for it (ares, Cemu, melonDS).
 - Profiles: settings of a copy's own for a session, made from the player's or from defaults,
   where the emulator has a flag for another settings folder (Dolphin `-u`, RPCS3 `--config`,

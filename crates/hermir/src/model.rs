@@ -1718,6 +1718,10 @@ pub struct LaunchSpec {
     /// `flatpak run` options, before the app id: the game's folder granted to the sandbox.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sandbox: Vec<String>,
+    /// The libretro core the command loads while it isn't installed: `Hermir::install_core`
+    /// puts it where `args` names it. The command starts no game until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_core: Option<String>,
 }
 
 impl LaunchSpec {

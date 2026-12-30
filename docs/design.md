@@ -110,7 +110,7 @@ pub struct KnobChange { knob, support: Support /* Applied | Partial | Unsupporte
 pub struct KnobValue { knob, value /* neutral */, literal /* as written */, file, note }   // `get`
 
 pub struct LaunchRequest { file, platform, fullscreen, core, profile, patch: Option<Patch> }
-pub struct LaunchSpec { exe: Exe, args: Vec<String>, env: BTreeMap<String, String>, cwd, sandbox: Vec<String> }
+pub struct LaunchSpec { exe: Exe, args: Vec<String>, env: BTreeMap<String, String>, cwd, sandbox: Vec<String>, missing_core: Option<String> }
 
 pub struct Saves { platform, locations: Vec<SaveLocation>, unknown: Option<String> }
 pub struct SaveLocation { kind: SaveKind /* Save | Memcard | State */, path, beside_game, pattern,
@@ -395,6 +395,7 @@ for both OSes; `RealEnv::with_home` moves the home and every per-user variable w
 `launch` renders the catalog template with the request — each argument a literal or one
 placeholder: `{file}`, `{fullscreen:<arg>}`, `{platform}`, `{core}` (RetroArch's libretro core for
 the platform, by `launch.cores`) — puts the profile's flag first, and returns the `LaunchSpec`.
+A core that isn't there yet is named in `missing_core`: the consumer installs it before it starts.
 Without a game only the `{fullscreen:…}` arguments stay, so the emulator opens on its own. For a
 Flatpak, `exe` is `FlatpakRun("net.pcsx2.PCSX2")` and `sandbox` carries the `flatpak run`
 arguments the run needs (`--filesystem=<the game's folder>`, `--env=PULSE_SINK=…`, and

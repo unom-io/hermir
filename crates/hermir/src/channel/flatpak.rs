@@ -110,17 +110,19 @@ pub fn update(runner: &dyn Runner, id: &str, at: FlatpakInstallation) -> Result<
     Ok(())
 }
 
-/// `flatpak uninstall` from `at`; with `purge`, the app's data in `~/.var/app/<id>` too.
+/// `flatpak uninstall` from `at`; with `purge`, the app's data in `~/.var/app/<id>` too. An app
+/// that is already gone, say through a software centre, counts as removed.
 pub fn remove(runner: &dyn Runner, id: &str, at: FlatpakInstallation, purge: bool) -> Result<()> {
     let mut args = vec!["uninstall", flag(at), "-y", "--noninteractive"];
     if purge {
         args.push("--delete-data");
     }
     args.push(id);
-    check(
-        &format!("flatpak uninstall {id}"),
-        runner.run("flatpak", &args)?,
-    )?;
+    let out = runner.run("flatpak", &args)?;
+    if !out.ok && !runner.run("flatpak", &["info", flag(at), id])?.ok {
+        return Ok(());
+    }
+    check(&format!("flatpak uninstall {id}"), out)?;
     Ok(())
 }
 
@@ -158,6 +160,9 @@ pub(crate) mod fake {
         pub info_version: Option<String>,
         pub location: Option<String>,
         pub fail_install: bool,
+        pub fail_uninstall: bool,
+        /// No app is installed: `uninstall` and `info` fail.
+        pub gone: bool,
     }
 
     impl Runner for FakeRunner {
@@ -170,6 +175,13 @@ pub(crate) mod fake {
                     ok: false,
                     stdout: String::new(),
                     stderr: "error: No remote refs found".into(),
+                });
+            }
+            if self.gone || self.fail_uninstall && args.first() == Some(&"uninstall") {
+                return Ok(Output {
+                    ok: false,
+                    stdout: String::new(),
+                    stderr: "error: No installed refs found".into(),
                 });
             }
             let stdout = if args.get(1) == Some(&"--show-location") {
@@ -274,6 +286,21 @@ mod tests {
                 "info.cemu.Cemu"
             ]
         );
+    }
+
+    #[test]
+    fn an_app_that_is_already_gone_counts_as_removed() {
+        let gone = FakeRunner {
+            gone: true,
+            ..Default::default()
+        };
+        remove(&gone, "org.ppsspp.PPSSPP", USER, true).unwrap();
+        let stays = FakeRunner {
+            fail_uninstall: true,
+            ..Default::default()
+        };
+        let e = remove(&stays, "org.ppsspp.PPSSPP", USER, true).unwrap_err();
+        assert!(e.to_string().contains("No installed refs"));
     }
 
     #[test]
