@@ -351,7 +351,10 @@ bytes, or the fact that it did not exist, under `<prefix>/.snapshots/<id>/`), th
 file are applied to its text in order, and the result lands atomically (a unique temp file,
 fsync, rename; links followed, permissions kept). The first snapshot of a file is the one that
 stays, so a second apply writes over hermir's own text, not the player's, and one `revert`
-undoes the whole session and forgets the snapshot. A file the emulator rewrote after hermir
+undoes the whole session and forgets the snapshot. A file that is not there yet starts from what
+the emulator's Flatpak ships for that (the catalog's `skeleton`: RetroArch's
+`/app/etc/retroarch.cfg`, read from the deployment `flatpak info --show-location` names), or
+empty; a revert removes it again. A file the emulator rewrote after hermir
 wrote it is a **conflict**: `revert` leaves it and says so, unless forced. The next apply
 takes the file it left as the player's and snapshots it again. A crash mid-apply
 leaves a snapshot that `hermir config revert` finishes. With `Options::state_dir` the snapshots,
@@ -419,7 +422,10 @@ Two views of catalog knowledge, resolved against an `Install`:
   install leaves, not by the exit code); unpacked from an archive while none is installed (Eden's
   system firmware zip); or copied in and pointed at by a key of the emulator's settings (`keys`:
   xemu's MCPX boot ROM, flash BIOS and disk image, each told from the others by its name; a key
-  that already names a file is the player's and stays). Each step comes back applied, present or
+  that already names a file is the player's and stays). A settings file made without its
+  `skeleton` (§4.3) also gets the shipped folders back, key by key, where its own is under the
+  config root and holds no file, or only another key's (cores in RetroArch's core info folder).
+  Each step comes back applied, present or
   failed; a platform still without its firmware says so with the catalog's note.
 - `saves(install, platform)` → one `Saves` per platform: each `SaveLocation { kind: Save | Memcard |
   State, path, beside_game, pattern, per_game, from_setting, exists }`. The catalog's folders are

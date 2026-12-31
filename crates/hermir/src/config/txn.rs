@@ -25,6 +25,8 @@ pub(crate) enum Edit {
     },
     /// The whole file, ours.
     Whole { file: PathBuf, content: String },
+    /// What a file that is not there yet starts from, ahead of its other edits.
+    Start { file: PathBuf, content: String },
     /// No such file: an emulator that reads one as a plugged-in controller loses it. Every
     /// other edit of the same file is moot.
     Remove { file: PathBuf },
@@ -41,6 +43,7 @@ impl Edit {
         match self {
             Edit::Set { file, .. }
             | Edit::Whole { file, .. }
+            | Edit::Start { file, .. }
             | Edit::Remove { file }
             | Edit::JsonValue { file, .. } => file,
         }
@@ -73,6 +76,7 @@ impl Edit {
     pub(super) fn patch(&self, text: &str) -> Result<Option<String>, String> {
         match self {
             Edit::Whole { content, .. } => Ok((text != content).then(|| content.clone())),
+            Edit::Start { content, .. } => Ok(text.is_empty().then(|| content.clone())),
             Edit::Remove { .. } => Ok(None),
             Edit::JsonValue { key, value, .. } => json::set_value(text, key, value),
             Edit::Set {

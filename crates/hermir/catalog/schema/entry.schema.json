@@ -391,6 +391,13 @@
             "string",
             "null"
           ]
+        },
+        "skeleton": {
+          "description": "INI: the file the emulator's Flatpak ships for a new one to start from, relative to\n`/app` (RetroArch's `etc/retroarch.cfg`, which names the folders of all it ships). The\nemulator reads it only while it has no file of its own, so a file hermir makes starts\nfrom it too.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

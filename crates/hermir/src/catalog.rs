@@ -540,6 +540,11 @@ fn validate_config(id: &str, cfg: &Config) -> Result<()> {
                 )));
             }
         }
+        if let Some(s) = &f.skeleton
+            && (s.is_empty() || !is_safe_relative(Path::new(s)))
+        {
+            return Err(bad(format!("file {name}: {s} is not under /app")));
+        }
         match (f.format, &f.root) {
             (Format::Xml, None) => {
                 return Err(bad(format!("file {name}: xml needs its root element")));

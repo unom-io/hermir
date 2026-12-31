@@ -486,6 +486,12 @@ pub struct ConfigFile {
     /// file that spells `[ui]` is edited there rather than given a second `[UI]`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub case_insensitive: bool,
+    /// INI: the file the emulator's Flatpak ships for a new one to start from, relative to
+    /// `/app` (RetroArch's `etc/retroarch.cfg`, which names the folders of all it ships). The
+    /// emulator reads it only while it has no file of its own, so a file hermir makes starts
+    /// from it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeleton: Option<String>,
 }
 
 /// A path for every OS, or one per OS.

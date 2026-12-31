@@ -250,7 +250,8 @@
           "windows": "retroarch.cfg",
           "macos": "config/retroarch.cfg"
         },
-        "format": "ini"
+        "format": "ini",
+        "skeleton": "etc/retroarch.cfg"
       }
     },
     "knobs": {

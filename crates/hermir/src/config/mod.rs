@@ -14,9 +14,11 @@ pub mod yaml;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::channel::flatpak::{self, Runner};
+use crate::detect::Env;
 use crate::model::{
-    Applied, ConfigFile, Entry, Guard, Install, KNOBS, KeyValue, Knob, KnobChange, KnobValue, Os,
-    Patch, PlayersSupport, PrepareStep, StepOutcome, Support,
+    Applied, ConfigFile, Entry, Exe, Guard, Install, KNOBS, KeyValue, Knob, KnobChange, KnobValue,
+    Os, Patch, PlayersSupport, PrepareStep, StepOutcome, Support,
 };
 pub(crate) use knobs::neutral_values;
 pub(crate) use txn::{Edit, write_atomic};
@@ -108,6 +110,134 @@ pub fn settings_dir(root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
+/// What `install`'s Flatpak ships for a new `file` to start from ([`ConfigFile::skeleton`]), and
+/// the host folder that is `/app` in its sandbox. `None` where it ships none, for a copy that is
+/// no Flatpak, and when it cannot be read.
+fn skeleton(
+    file: &ConfigFile,
+    install: &Install,
+    runner: &dyn Runner,
+) -> Option<(String, PathBuf)> {
+    let rel = file.skeleton.as_ref()?;
+    let Exe::FlatpakRun(id) = &install.exe else {
+        return None;
+    };
+    let app = flatpak::files(runner, id)?;
+    let text = std::fs::read_to_string(app.join(rel)).ok()?;
+    Some((text, app))
+}
+
+/// Gives a file made without its [`skeleton`] the shipped folders back. The emulator filled in
+/// folders of its own under the config root and saved their names. A key takes the shipped
+/// folder while that is there and the key's own is under the config root and either holds no
+/// file, or is the folder of a key the skeleton does not set and holds no kind of file the
+/// shipped one does (RetroArch's core info key on the cores folder). Any other folder is the
+/// player's choice. So is one outside the config root: a drive that is not connected looks
+/// empty too. Permanent, like a first-run answer.
+pub(crate) fn restore_folders(
+    entry: &Entry,
+    os: Os,
+    install: &Install,
+    env: &dyn Env,
+    runner: &dyn Runner,
+) -> Vec<PrepareStep> {
+    let Some(root) = install.config_root.as_deref() else {
+        return Vec::new();
+    };
+    let real_root = env.canonical(root);
+    let folder = |value: &str| match value.strip_prefix("~/") {
+        Some(rest) => env.home().unwrap_or_default().join(rest),
+        None => PathBuf::from(value),
+    };
+    let in_root = |dir: &Path| dir.starts_with(root) || env.canonical(dir).starts_with(&real_root);
+    let cx = cx(entry, os, root, None);
+    let mut steps = Vec::new();
+    for name in cx.files.keys() {
+        let Ok((file, f)) = cx.file(name) else {
+            continue;
+        };
+        // Without a file there is nothing to restore, and no reason to ask flatpak.
+        if !file.is_file() {
+            continue;
+        }
+        let Some((shipped, app)) = skeleton(f, install, runner) else {
+            continue;
+        };
+        let Ok(mut text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let of_another_key = |text: &str, dir: &Path| {
+            let lines = text.lines().filter(|l| !l.trim_start().starts_with('#'));
+            let mut set = lines.filter_map(|l| l.split_once('='));
+            set.any(|(key, value)| {
+                folder(value.trim().trim_matches('"')) == dir
+                    && ini::get(&shipped, "", key.trim()).is_none()
+            })
+        };
+        let mut restored = Vec::new();
+        for key in shipped.lines().filter_map(|l| l.split_once('=')) {
+            let key = key.0.trim();
+            if let Some(dir) = ini::get(&shipped, "", key)
+                && let Some(ships) = dir.strip_prefix("/app/").map(|d| app.join(d))
+                && ships.is_dir()
+                && let Some(own) = ini::get(&text, "", key).map(|v| folder(&v))
+                && in_root(&own)
+                && (no_file(&own, &mut |_| true)
+                    || of_another_key(&text, &own) && no_kind_shared(&own, &ships))
+                && let Ok(Some(next)) = ini::set(&text, "", key, &format!("\"{dir}\""))
+            {
+                text = next;
+                restored.push(format!("{key} = {dir}"));
+            }
+        }
+        let (outcome, note) = if restored.is_empty() {
+            (StepOutcome::Present, None)
+        } else {
+            match write_atomic(&file, text.as_bytes()) {
+                Ok(()) => (StepOutcome::Applied, Some(restored.join(", "))),
+                Err(e) => (StepOutcome::Failed, Some(e.to_string())),
+            }
+        };
+        steps.push(PrepareStep {
+            kind: "first_run".into(),
+            target: file,
+            outcome,
+            note,
+        });
+    }
+    steps
+}
+
+/// Whether no file in `a` has the extension of one in `b`, at any depth.
+fn no_kind_shared(a: &Path, b: &Path) -> bool {
+    let kind = |file: &Path| file.extension().map(|e| e.to_ascii_lowercase());
+    let mut kinds = std::collections::BTreeSet::new();
+    no_file(b, &mut |file| {
+        kinds.insert(kind(file));
+        false
+    }) && no_file(a, &mut |file| kinds.contains(&kind(file)))
+}
+
+/// Whether no file in `dir`, at any depth, `counts`. A missing folder holds none, and neither do
+/// folders alone: RetroArch makes its default ones at every start, `overlays/keyboards` inside
+/// `overlays`. A link is a file here, and what cannot be read counts.
+fn no_file(dir: &Path, counts: &mut dyn FnMut(&Path) -> bool) -> bool {
+    match std::fs::read_dir(dir) {
+        Ok(mut entries) => entries.all(|e| {
+            let Ok((path, kind)) = e.and_then(|e| Ok((e.path(), e.file_type()?))) else {
+                return false;
+            };
+            match kind.is_dir() {
+                true => no_file(&path, counts),
+                false => !counts(&path),
+            }
+        }),
+        Err(_) => {
+            std::fs::symlink_metadata(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        }
+    }
+}
+
 /// Writes `patch` into `install`'s files, every file snapshotted under `snapshots/<id>/` before
 /// its first edit (see [`revert`]). One `KnobChange` per knob asked for, one step per file.
 /// Writes `patch` into this copy, or into its profile at `profile` (a folder) where the
@@ -119,6 +249,7 @@ pub fn apply(
     profile: Option<&Path>,
     patch: &Patch,
     snapshots: &Path,
+    runner: &dyn Runner,
 ) -> Applied {
     let Some(root) = install.config_root.as_deref() else {
         return Applied {
@@ -166,10 +297,20 @@ pub fn apply(
             ),
         });
     }
-    let edits: Vec<Edit> = planned
+    let mut edits: Vec<Edit> = planned
         .iter()
         .flat_map(|(_, e)| e.iter().cloned())
         .collect();
+    // An emulator that finds a file never reads what its package ships for a new one.
+    for name in cx.files.keys() {
+        if let Ok((file, f)) = cx.file(name)
+            && edits.iter().any(|e| e.file() == file)
+            && !file.exists()
+            && let Some((content, _)) = skeleton(f, install, runner)
+        {
+            edits.insert(0, Edit::Start { file, content });
+        }
+    }
     let steps = if edits.is_empty() {
         Vec::new()
     } else {
@@ -430,7 +571,8 @@ pub fn support(entry: &Entry) -> Vec<KnobChange> {
 mod tests {
     use super::*;
     use crate::catalog::Catalog;
-    use crate::model::{Aspect, Exe, InstallKind, Native, PadRef, Player, Region, Video};
+    use crate::channel::flatpak::fake::FakeRunner;
+    use crate::model::{Aspect, InstallKind, Native, PadRef, Player, Region, Video};
 
     fn install(id: &str, root: &Path) -> Install {
         Install {
@@ -491,6 +633,7 @@ mod tests {
             None,
             patch,
             snaps,
+            &FakeRunner::default(),
         )
     }
 
@@ -1764,6 +1907,7 @@ mod tests {
             None,
             &everything(),
             &snaps,
+            &FakeRunner::default(),
         );
         assert!(a.failed() && a.knobs.is_empty());
     }
